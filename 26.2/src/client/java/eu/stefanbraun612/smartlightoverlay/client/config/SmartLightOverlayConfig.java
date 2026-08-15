@@ -1,0 +1,62 @@
+package eu.stefanbraun612.smartlightoverlay.client.config;
+
+import me.shedaniel.autoconfig.ConfigData;
+import me.shedaniel.autoconfig.annotation.Config;
+import me.shedaniel.autoconfig.annotation.ConfigEntry;
+
+@Config(name = "smartlightoverlay")
+public class SmartLightOverlayConfig implements ConfigData {
+
+	// Severity-tier filter, not a literal color filter - see the lang-file tooltip
+	// for how this maps onto the Nether's different (always-colored) tier scheme.
+	public enum DisplayMode {
+		ALL,
+		ORANGE_AND_RED,
+		RED_ONLY
+	}
+
+	// Kept separate per dimension category so e.g. safe/low-danger spots can be
+	// hidden in the Overworld/End while still showing everything in the Nether
+	// (where nothing is ever truly "safe" - see the DisplayMode Nether mapping above).
+	@ConfigEntry.Gui.Tooltip
+	@ConfigEntry.Gui.EnumHandler(option = ConfigEntry.Gui.EnumHandler.EnumDisplayOption.BUTTON)
+	public DisplayMode preferredModeOverworldEnd = DisplayMode.ORANGE_AND_RED;
+
+	@ConfigEntry.Gui.Tooltip
+	@ConfigEntry.Gui.EnumHandler(option = ConfigEntry.Gui.EnumHandler.EnumDisplayOption.BUTTON)
+	public DisplayMode preferredModeNether = DisplayMode.ALL;
+
+	// Manual master switches, toggled by the keybind (whichever one applies to your
+	// current dimension). Kept separate so the overlay can be left on in the
+	// Overworld/End but off in the Nether, or vice versa. Both are ignored while
+	// autoToggleViaHeldLightSource is true.
+	@ConfigEntry.Gui.Tooltip
+	public boolean overlayEnabledOverworldEnd = true;
+
+	@ConfigEntry.Gui.Tooltip
+	public boolean overlayEnabledNether = true;
+
+	@ConfigEntry.Gui.Tooltip
+	public boolean autoToggleViaHeldLightSource = false;
+
+	// How far out the overlay scans/renders, in blocks, equally in every direction
+	// (horizontal radius and vertical radius above/below the player).
+	@ConfigEntry.Gui.Tooltip
+	@ConfigEntry.BoundedDiscrete(min = 4, max = 48)
+	public int renderDistance = 20;
+
+	@ConfigEntry.Gui.Tooltip
+	@ConfigEntry.BoundedDiscrete(min = 1, max = 40)
+	public int scanIntervalTicks = 10;
+
+	// Multiplier on top of the renderer's base world-space text size. 1.0 = the mod's
+	// default size; smaller/larger values shrink/grow the numbers rendered on the ground.
+	@ConfigEntry.Gui.Tooltip
+	public float textScale = 1.0f;
+
+	@ConfigEntry.Gui.Tooltip
+	public boolean showDotsInsteadOfNumbers = false;
+
+	@ConfigEntry.Gui.Tooltip
+	public boolean brightText = false;
+}

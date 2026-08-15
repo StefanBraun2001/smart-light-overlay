@@ -1,0 +1,27 @@
+{
+	"schemaVersion": 1,
+	"id": "smartlightoverlay",
+	"version": "${version}",
+	"name": "Smart Light Overlay",
+	"description": "Floating block-light numbers over nearby hostile-mob spawn candidates, colored by how dangerous the spot is.",
+	"authors": [
+		"Stefan Braun"
+	],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"eu.stefanbraun612.smartlightoverlay.client.SmartLightOverlayClient"
+		],
+		"modmenu": [
+			"eu.stefanbraun612.smartlightoverlay.client.SmartLightOverlayModMenu"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*",
+		"cloth-config2": "*"
+	}
+}

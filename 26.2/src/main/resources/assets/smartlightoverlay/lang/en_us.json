@@ -1,0 +1,36 @@
+{
+	"key.category.smartlightoverlay.main": "Smart Light Overlay",
+	"key.smartlightoverlay.toggle": "Toggle light overlay",
+
+	"text.autoconfig.smartlightoverlay.title": "Smart Light Overlay",
+
+	"text.autoconfig.smartlightoverlay.option.preferredModeOverworldEnd": "Display mode (Overworld/End)",
+	"text.autoconfig.smartlightoverlay.option.preferredModeOverworldEnd.@Tooltip": "Which severity tiers get a number drawn in the Overworld and the End. ALL: every spawn candidate, including safe (green) ones. ORANGE_AND_RED (default): hide safe spots, show only the two more dangerous tiers. RED_ONLY: show only the most dangerous (red) tier.",
+
+	"text.autoconfig.smartlightoverlay.option.preferredModeNether": "Display mode (Nether)",
+	"text.autoconfig.smartlightoverlay.option.preferredModeNether.@Tooltip": "Which severity tiers get a number drawn in the Nether. Kept separate from the Overworld/End display mode since the Nether has no hidden/safe tier - every valid spawn candidate always gets some colored number there, so ALL (default) is usually what you want. ORANGE_AND_RED shows the RED (light 8-11) and BLUE (light 0-7, most dangerous) tiers and hides ORANGE (light 12-15); RED_ONLY shows only the BLUE tier.",
+
+	"text.autoconfig.smartlightoverlay.option.overlayEnabledOverworldEnd": "Overlay enabled (Overworld/End)",
+	"text.autoconfig.smartlightoverlay.option.overlayEnabledOverworldEnd.@Tooltip": "Manual master on/off switch for the Overworld and the End, toggled by the keybind below while in either of those dimensions. Ignored while 'Auto-toggle via held light source' is on.",
+
+	"text.autoconfig.smartlightoverlay.option.overlayEnabledNether": "Overlay enabled (Nether)",
+	"text.autoconfig.smartlightoverlay.option.overlayEnabledNether.@Tooltip": "Manual master on/off switch for the Nether only, toggled by the same keybind while in the Nether. Kept separate from the Overworld/End switch so you can leave one on and the other off. Ignored while 'Auto-toggle via held light source' is on.",
+
+	"text.autoconfig.smartlightoverlay.option.autoToggleViaHeldLightSource": "Auto-toggle via held light source",
+	"text.autoconfig.smartlightoverlay.option.autoToggleViaHeldLightSource.@Tooltip": "When on, the overlay is shown only while you hold a light-emitting block item (torch, lantern, glowstone, etc.) in either hand, and both manual switches/the keybind above are bypassed entirely. When off (default), visibility is controlled only by the per-dimension switch/the keybind.",
+
+	"text.autoconfig.smartlightoverlay.option.renderDistance": "Render distance (blocks)",
+	"text.autoconfig.smartlightoverlay.option.renderDistance.@Tooltip": "How far out the overlay scans and renders, in blocks, equally in every direction (a sphere around your current position).",
+
+	"text.autoconfig.smartlightoverlay.option.scanIntervalTicks": "Scan interval (ticks)",
+	"text.autoconfig.smartlightoverlay.option.scanIntervalTicks.@Tooltip": "How often (in client ticks) the candidate list is recomputed. Also rescans immediately whenever you move to a different block position. Lower = more up to date, higher = better performance.",
+
+	"text.autoconfig.smartlightoverlay.option.textScale": "Text scale",
+	"text.autoconfig.smartlightoverlay.option.textScale.@Tooltip": "Size multiplier for the light-level numbers drawn on the ground. 1.0 is the default size; lower shrinks them, higher grows them.",
+
+	"text.autoconfig.smartlightoverlay.option.showDotsInsteadOfNumbers": "Show dots instead of numbers",
+	"text.autoconfig.smartlightoverlay.option.showDotsInsteadOfNumbers.@Tooltip": "When on, draws a plain colored dot instead of the light-level digit at each spawn candidate - same coloring/filtering rules, just less visually busy.",
+
+	"text.autoconfig.smartlightoverlay.option.brightText": "Bright text",
+	"text.autoconfig.smartlightoverlay.option.brightText.@Tooltip": "Lightens the number/dot colors toward white and adds a black outline, drop shadow, and semi-opaque background box (MiniHud-style) for much stronger contrast against busy terrain. Purely cosmetic."
+}
