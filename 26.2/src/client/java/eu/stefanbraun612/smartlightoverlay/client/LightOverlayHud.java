@@ -15,6 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.EntityTypes;
@@ -32,18 +33,22 @@ import java.util.List;
 
 /**
  * Scans nearby blocks for hostile-mob spawn candidates and draws the block-light level
- * over each one, colored by how dangerous/spawnable that spot currently is. The scan is
- * periodic (config-driven), not per-frame - see {@link #tick(Minecraft)}. Rendering submits
- * depth-tested, flat world-space text laid on the block's top face (not camera-billboarded),
- * the same primitive/approach vanilla uses for sign text, so numbers are occluded by terrain,
- * shrink with distance, and are skewed by perspective like a real object on the ground.
+ * over each one, colored by how dangerous/spawnable that spot currently is. The (expensive)
+ * structural eligibility scan is periodic (config-driven), not per-frame - see
+ * {@link #tick(Minecraft)}. The (cheap) light level/severity used for coloring is instead
+ * re-fetched fresh every render frame, not cached alongside eligibility - see the comment in
+ * {@link #render(LevelRenderContext)} for why. Rendering submits depth-tested, flat world-space
+ * text laid on the block's top face (not camera-billboarded), the same primitive/approach
+ * vanilla uses for sign text, so numbers are occluded by terrain, shrink with distance, and are
+ * skewed by perspective like a real object on the ground.
  */
 public class LightOverlayHud {
 
 	private static final int COLOR_GREEN = 0x55FF55;
 	private static final int COLOR_ORANGE = 0xFF8800;
 	private static final int COLOR_RED = 0xFF5555;
-	private static final int COLOR_BLUE = 0x5599FF;
+	// A little deeper/more saturated than the original 0x5599FF, which read as too pale/light-blue.
+	private static final int COLOR_BLUE = 0x2E6FEF;
 
 	// Base world-space scale for the flat text, same order of magnitude as vanilla's nametag
 	// scale; config.textScale is a user-facing multiplier applied on top of this. Bumped up
@@ -83,10 +88,12 @@ public class LightOverlayHud {
 		SEVERE
 	}
 
-	private record Candidate(BlockPos pos, int blockLight, Severity severity) {
-	}
-
-	private List<Candidate> cachedCandidates = List.of();
+	// Only the (expensive) floor/clearance eligibility is cached across scans - the (cheap) light
+	// level and severity are re-fetched live every render frame instead of being baked in here.
+	// See the comment above render() for why: caching light values led to a visible flicker when
+	// mining, since the light engine doesn't update instantly and a scan could catch a transient
+	// mid-propagation reading and hold onto it for up to a full scan interval.
+	private List<BlockPos> cachedCandidates = List.of();
 	private BlockPos lastScanPos = null;
 	private int ticksSinceScan = 0;
 
@@ -114,7 +121,12 @@ public class LightOverlayHud {
 			return;
 		}
 
-		BlockPos currentPos = BlockPos.containing(player.getX(), player.getY(), player.getZ());
+		// Camera position, not the player entity's position - freecam-style mods (e.g. MiniHud's
+		// own freecam) detach the render camera from the player without moving the player entity
+		// itself, and the overlay should follow where you're actually looking/flying, matching how
+		// MiniHud's own light markers keep following the freecam instead of staying stuck at the
+		// player's real (stationary) position.
+		BlockPos currentPos = client.gameRenderer.mainCamera().blockPosition();
 		ticksSinceScan++;
 		boolean moved = !currentPos.equals(lastScanPos);
 		if (moved || ticksSinceScan >= config.scanIntervalTicks) {
@@ -137,9 +149,8 @@ public class LightOverlayHud {
 		return block.defaultBlockState().getLightEmission() > 0;
 	}
 
-	private List<Candidate> scan(ClientLevel level, BlockPos center, SmartLightOverlayConfig config) {
-		List<Candidate> result = new ArrayList<>();
-		boolean nether = level.dimension() == Level.NETHER;
+	private List<BlockPos> scan(ClientLevel level, BlockPos center, SmartLightOverlayConfig config) {
+		List<BlockPos> result = new ArrayList<>();
 		int radius = config.renderDistance;
 		int radiusSq = radius * radius;
 
@@ -155,9 +166,8 @@ public class LightOverlayHud {
 						continue;
 					}
 
-					Candidate candidate = evaluate(level, pos, nether);
-					if (candidate != null) {
-						result.add(candidate);
+					if (isSpawnEligible(level, pos)) {
+						result.add(pos);
 					}
 				}
 			}
@@ -165,7 +175,10 @@ public class LightOverlayHud {
 		return result;
 	}
 
-	private Candidate evaluate(ClientLevel level, BlockPos pos, boolean nether) {
+	// Structural eligibility only (floor sturdiness/type + clearance) - this is the expensive,
+	// slow-changing part, safe to cache across scans. Light level/severity is NOT decided here
+	// anymore; see the comment above render() for why.
+	private boolean isSpawnEligible(ClientLevel level, BlockPos pos) {
 		BlockPos below = pos.below();
 		BlockState floorState = level.getBlockState(below);
 		// Real vanilla spawn-floor rule (BlockState.isValidSpawn), not just isFaceSturdy - many
@@ -177,52 +190,63 @@ public class LightOverlayHud {
 		boolean spawnableFloor = floorState.isValidSpawn(level, below, EntityTypes.ZOMBIE)
 				|| floorState.isValidSpawn(level, below, EntityTypes.WITHER_SKELETON);
 		if (!spawnableFloor) {
-			return null;
+			return false;
 		}
 
 		BlockPos above = pos.above();
 		BlockState bodyState = level.getBlockState(pos);
 		BlockState headState = level.getBlockState(above);
-		if (!isPassable(level, pos, bodyState) || !isPassable(level, above, headState)) {
-			return null;
-		}
+		return isPassable(level, pos, bodyState) && isPassable(level, above, headState);
+	}
 
-		int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
-		Severity severity;
+	// Light level/severity, re-derived fresh every render frame instead of cached at scan time -
+	// see the comment above render() for why this split exists.
+	private static Severity severityFor(ClientLevel level, BlockPos pos, int blockLight, boolean nether) {
 		if (nether) {
 			if (blockLight <= 7) {
-				severity = Severity.SEVERE;
+				return Severity.SEVERE;
 			} else if (blockLight <= 11) {
-				severity = Severity.MEDIUM;
+				return Severity.MEDIUM;
 			} else {
-				severity = Severity.SAFE; // tier-wise only - still gets its own (orange) color
+				return Severity.SAFE; // tier-wise only - still gets its own (orange) color
 			}
 		} else if (level.dimension() == Level.END) {
 			// The End has no sky light source at all, so the night-only (orange/MEDIUM) distinction
 			// is meaningless there - don't rely on whatever getBrightness(SKY, pos) happens to
 			// return, just collapse straight to the two-tier red/green split used everywhere else
 			// that lacks a sky-light concept.
-			severity = blockLight == 0 ? Severity.SEVERE : Severity.SAFE;
+			return blockLight == 0 ? Severity.SEVERE : Severity.SAFE;
 		} else {
 			int skyLight = level.getBrightness(LightLayer.SKY, pos);
 			if (blockLight == 0 && skyLight == 0) {
-				severity = Severity.SEVERE;
+				return Severity.SEVERE;
 			} else if (blockLight == 0) {
-				severity = Severity.MEDIUM;
+				return Severity.MEDIUM;
 			} else {
-				severity = Severity.SAFE;
+				return Severity.SAFE;
 			}
 		}
-
-		return new Candidate(pos, blockLight, severity);
 	}
 
+	// Matches vanilla's real NaturalSpawner.isValidEmptySpawnBlock exactly (decompile-verified):
+	// not a full cube, not a fluid, not a redstone signal source, and not tagged
+	// prevent_mob_spawning_inside. The first two were already here; the collision-shape rule alone
+	// wrongly allowed spawning on top of rails (their own collision shape is fine, but they're
+	// specifically tagged prevent_mob_spawning_inside - confirmed by reading the tag's actual data,
+	// which is literally `{"values": ["#minecraft:rails"]}`) and on redstone dust/repeaters/
+	// comparators/redstone torches (all report isSignalSource() = true, which vanilla excludes
+	// unconditionally regardless of their collision shape).
 	private static boolean isPassable(ClientLevel level, BlockPos pos, BlockState state) {
-		// Real vanilla clearance only requires the space isn't a *full* solid cube, not that it's
-		// completely empty - a thin obstruction (e.g. the top half of a trapdoor, a carpet, a
-		// pressure plate) still leaves room for a mob and vanilla allows spawning there. Requiring
-		// a literally empty collision shape was too strict and wrongly excluded those spots.
-		return !state.isCollisionShapeFullBlock(level, pos) && state.getFluidState().isEmpty();
+		if (state.isCollisionShapeFullBlock(level, pos)) {
+			return false;
+		}
+		if (state.isSignalSource()) {
+			return false;
+		}
+		if (!state.getFluidState().isEmpty()) {
+			return false;
+		}
+		return !state.is(BlockTags.PREVENT_MOB_SPAWNING_INSIDE);
 	}
 
 	public void render(LevelRenderContext context) {
@@ -248,15 +272,23 @@ public class LightOverlayHud {
 		Font font = client.font;
 		float scale = BASE_TEXT_SCALE * config.textScale;
 
-		for (Candidate candidate : cachedCandidates) {
-			if (!isShown(candidate.severity(), mode)) {
+		for (BlockPos pos : cachedCandidates) {
+			// Re-fetched live every frame rather than cached at scan time - the light engine takes
+			// a few ticks to settle after a block change (e.g. mining), and caching a value that
+			// might be mid-propagation is what caused a visible flicker to a wrong color that then
+			// stuck around for up to a full scan interval. This is cheap (a couple of light-layer
+			// lookups), unlike the floor/clearance eligibility check, which is why only that part
+			// stays on the slower periodic scan.
+			int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
+			Severity severity = severityFor(level, pos, blockLight, nether);
+			if (!isShown(severity, mode)) {
 				continue;
 			}
 			// COLOR_* constants are plain 0xRRGGBB with no alpha byte - submitText's raw "color"
 			// argument needs full 0xAARRGGBB (alpha 0x00 makes the glyph fill fully transparent,
 			// which is why earlier builds showed solid dark plates with no visible digits: the
 			// text itself was invisible while some other part of the quad still drew).
-			int rgb = colorFor(candidate.severity(), nether);
+			int rgb = colorFor(severity, nether);
 			// A flat saturated fill alone didn't read as "brighter" against grass - lighten toward
 			// white too, on top of the outline/background/shadow below.
 			if (config.brightText) {
@@ -266,13 +298,12 @@ public class LightOverlayHud {
 			// Sit the number right on the block's top surface (like Lighty/MiniHud), not
 			// floating at the air-block's vertical center - a small offset avoids z-fighting
 			// with the floor block itself.
-			BlockPos pos = candidate.pos();
 			double worldX = pos.getX() + 0.5;
 			double worldY = pos.getY() + 0.02;
 			double worldZ = pos.getZ() + 0.5;
 
 			boolean dot = config.showDotsInsteadOfNumbers;
-			String label = dot ? DOT_GLYPH : String.valueOf(candidate.blockLight());
+			String label = dot ? DOT_GLYPH : String.valueOf(blockLight);
 			Component text = Component.literal(label)
 					.withStyle(Style.EMPTY.withColor(TextColor.fromRgb(color)));
 			FormattedCharSequence visualText = text.getVisualOrderText();
