@@ -327,7 +327,15 @@ public class LightOverlayHud {
 			poseStack.translate(worldX - cameraPos.x, worldY - cameraPos.y, worldZ - cameraPos.z);
 			poseStack.mulPose(Axis.XP.rotationDegrees(ROTATION_DEGREES));
 			poseStack.scale(candidateScale, candidateScale, candidateScale);
-			submitNodeCollector.submitText(poseStack, x, y, visualText, dropShadow, Font.DisplayMode.POLYGON_OFFSET,
+			// NORMAL, not POLYGON_OFFSET - the latter nudges the text's effective depth closer to
+			// the camera to avoid z-fighting against whatever it's drawn flush against (e.g. a
+			// sign's own background). We already avoid z-fighting with our own floor manually via
+			// the +0.02 world Y offset above, so that depth-cheat was redundant - and in the
+			// Nether's dense multi-level lattice architecture, stacking both nudges together is a
+			// plausible cause of a reported angle-dependent brightness artifact (two overlapping
+			// dots on different Y-levels blending together from some viewing angles) - unverified,
+			// but removing the redundant nudge is a safe, well-justified simplification regardless.
+			submitNodeCollector.submitText(poseStack, x, y, visualText, dropShadow, Font.DisplayMode.NORMAL,
 					LightCoordsUtil.FULL_BRIGHT, color, backgroundColor, outlineColor);
 			poseStack.popPose();
 		}
