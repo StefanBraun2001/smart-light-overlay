@@ -9,6 +9,10 @@
 	],
 	"license": "MIT",
 	"environment": "client",
+	"accessWidener": "smartlightoverlay.accesswidener",
+	"mixins": [
+		"smartlightoverlay.mixins.json"
+	],
 	"entrypoints": {
 		"client": [
 			"eu.stefanbraun612.smartlightoverlay.client.SmartLightOverlayClient"

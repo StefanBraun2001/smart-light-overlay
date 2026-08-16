@@ -1,0 +1,14 @@
+accessWidener	v2	official
+
+# Lets mod code construct a RenderType with a custom RenderPipeline, the same
+# way vanilla's own RenderTypes class does internally - needed to build the
+# experimental fog-free, depth-tested text pipeline (see LightOverlayHud's
+# submitFogFreeText/noFogVariant).
+accessible	method	net/minecraft/client/renderer/rendertype/RenderType	create	(Ljava/lang/String;Lnet/minecraft/client/renderer/rendertype/RenderSetup;)Lnet/minecraft/client/renderer/rendertype/RenderType;
+
+# Lets mod code read which font-sheet texture an existing (vanilla) text
+# RenderType is bound to, so the fog-free replacement RenderType can be bound
+# to the exact same texture/glyph page instead of guessing an identifier.
+accessible	field	net/minecraft/client/renderer/rendertype/RenderType	state	Lnet/minecraft/client/renderer/rendertype/RenderSetup;
+accessible	field	net/minecraft/client/renderer/rendertype/RenderSetup	textures	Ljava/util/Map;
+accessible	class	net/minecraft/client/renderer/rendertype/RenderSetup$TextureBinding

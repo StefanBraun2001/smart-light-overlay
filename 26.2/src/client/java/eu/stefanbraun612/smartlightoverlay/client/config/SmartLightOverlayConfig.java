@@ -59,4 +59,18 @@ public class SmartLightOverlayConfig implements ConfigData {
 
 	@ConfigEntry.Gui.Tooltip
 	public boolean brightText = false;
+
+	// Three ways to draw the numbers/dots, kept side by side rather than replacing one another -
+	// see the lang tooltip for what each one is and why it exists. STABLE is the original,
+	// thoroughly tested approach and stays the default; the other two are experimental fallback
+	// options in case one turns out not to work for a given setup (shader pack, other mods, etc).
+	public enum RenderPipelineMode {
+		STABLE,
+		EXPERIMENTAL_FOG_FREE,
+		EXPERIMENTAL_TEXTURE_ATLAS
+	}
+
+	@ConfigEntry.Gui.Tooltip
+	@ConfigEntry.Gui.EnumHandler(option = ConfigEntry.Gui.EnumHandler.EnumDisplayOption.BUTTON)
+	public RenderPipelineMode renderPipelineMode = RenderPipelineMode.STABLE;
 }

@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 import org.lwjgl.glfw.GLFW;
@@ -19,6 +20,7 @@ public class SmartLightOverlayClient implements ClientModInitializer {
 	public static final String MOD_ID = "smartlightoverlay";
 
 	private static KeyMapping toggleKey;
+	private static LightOverlayHud hud;
 
 	@Override
 	public void onInitializeClient() {
@@ -37,17 +39,35 @@ public class SmartLightOverlayClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (toggleKey.consumeClick()) {
 				SmartLightOverlayConfig config = config();
+				boolean nowEnabled;
 				if (isInNether(client)) {
 					config.overlayEnabledNether = !config.overlayEnabledNether;
+					nowEnabled = config.overlayEnabledNether;
 				} else {
 					config.overlayEnabledOverworldEnd = !config.overlayEnabledOverworldEnd;
+					nowEnabled = config.overlayEnabledOverworldEnd;
 				}
 				AutoConfig.getConfigHolder(SmartLightOverlayConfig.class).save();
+				// Manual toggle only - the held-light-source auto-toggle stays silent, since it
+				// flips on its own every time you switch items rather than on a deliberate keypress.
+				if (!config.autoToggleViaHeldLightSource) {
+					client.gui.hud.setOverlayMessage(
+							Component.literal("Light Overlay: " + (nowEnabled ? "ON" : "OFF")), false);
+				}
 			}
 		});
 
-		LightOverlayHud lightOverlayHud = new LightOverlayHud();
-		LevelRenderEvents.COLLECT_SUBMITS.register(lightOverlayHud::render);
+		hud = new LightOverlayHud();
+		LevelRenderEvents.COLLECT_SUBMITS.register(hud::render);
+		// EXPERIMENTAL_TEXTURE_ATLAS deliberately has no event registration here - none of the
+		// Fabric level-render events fire late enough in the frame for its manual GPU draw to
+		// survive Iris's composite. It's driven from LevelRendererMixin instead; see that class.
+	}
+
+	// Exposed for LevelRendererMixin, which needs the live instance from inside LevelRenderer.
+	// Null until onInitializeClient has run.
+	public static LightOverlayHud hud() {
+		return hud;
 	}
 
 	public static SmartLightOverlayConfig config() {

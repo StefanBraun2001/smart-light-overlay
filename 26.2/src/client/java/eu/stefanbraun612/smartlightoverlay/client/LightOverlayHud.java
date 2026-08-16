@@ -1,20 +1,44 @@
 package eu.stefanbraun612.smartlightoverlay.client;
 
+import com.mojang.blaze3d.PrimitiveTopology;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.pipeline.DepthStencilState;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import eu.stefanbraun612.smartlightoverlay.client.config.SmartLightOverlayConfig;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.LightCoordsUtil;
@@ -27,9 +51,17 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
 
 /**
  * Scans nearby blocks for hostile-mob spawn candidates and draws the block-light level
@@ -81,6 +113,128 @@ public class LightOverlayHud {
 	// before this had been worked out, which cost an extra draw per candidate and is the likely
 	// source of the pink-artifact/interference the user saw up close.
 	private static final float ROTATION_DEGREES = 90f;
+
+	// EXPERIMENTAL fog-free pipeline (see submitFogFreeText/noFogVariant below and the
+	// "experimentalFogFreePipeline" config toggle). Reuses vanilla's own "core/text" shader with
+	// its IS_SEE_THROUGH define (decompile-verified: text.vsh/text.fsh #ifdef out fog and lightmap
+	// sampling entirely under that define - this is the exact permutation vanilla itself already
+	// uses for nametags, not a made-up combination), unlike the first attempt at this, which paired
+	// a *fog-including* shader/vertex-format combo (WORLD_TEXT_SNIPPET, POSITION_TEX_LIGHTMAP_COLOR)
+	// with a hand-built pipeline that just omitted the fog bind group - an internally-inconsistent
+	// combination vanilla never exercises. Note that inconsistency was NOT what broke MiniHud: this
+	// faithful copy broke it too, and the real cause is Iris (see the IRIS_* fields below). The only
+	// field this pipeline changes relative to vanilla's own TEXT_SEE_THROUGH
+	// pipeline is DepthStencilState (DEFAULT/depth-tested here, vs. Optional.empty()/no depth test
+	// there) - everything else, including the vertex format (POSITION_TEX_COLOR, no lightmap
+	// attribute - IS_SEE_THROUGH doesn't sample one) and bind groups (GLOBALS/MATRICES_PROJECTION/
+	// SAMPLER0 only, no FOG/SAMPLER2), matches vanilla's TEXT_SEE_THROUGH exactly.
+	private static final RenderPipeline TEXT_PIPELINE_NO_FOG = RenderPipeline.builder()
+			.withLocation(Identifier.fromNamespaceAndPath("smartlightoverlay", "pipeline/text_no_fog"))
+			.withVertexShader("core/text")
+			.withFragmentShader("core/text")
+			.withShaderDefine("IS_SEE_THROUGH")
+			.withBindGroupLayout(BindGroupLayouts.GLOBALS)
+			.withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
+			.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+			.withPrimitiveTopology(PrimitiveTopology.QUADS)
+			.withDepthStencilState(DepthStencilState.DEFAULT)
+			.build();
+
+	// Keyed by the vanilla SEE_THROUGH RenderType for a given font page (identity-based - RenderType
+	// doesn't override equals/hashCode, decompile-verified), built once per page then reused - not
+	// recreated per frame/candidate.
+	private final Map<RenderType, RenderType> noFogTypeCache = new HashMap<>();
+
+	// EXPERIMENTAL_TEXTURE_ATLAS mode (see renderTextureAtlas below). Draws numbers/dots as plain
+	// textured quads sampling small pre-rendered PNGs, using a manual BufferBuilder + RenderPass
+	// draw call - the same technique MiniHud's own light-level overlay uses (decompiled from its
+	// actual jar, fi.dy.masa.minihud.renderer.OverlayRendererLightLevel/RenderObjectVbo, for
+	// reference), NOT vanilla's Font/text renderer at all. Two independent reasons this sidesteps
+	// both problems the other two modes ran into: (1) core/position_tex_color has no fog uniform at
+	// all (decompile-verified shader source), so there's no view-angle color-shift by construction,
+	// not just by careful pipeline matching; (2) MiniHud's own custom (also runtime-built, also not
+	// Iris-whitelisted) pipeline is proven to render correctly under Iris precisely because it draws
+	// via a manual RenderPass, never through SubmitNodeCollector/PreparedRenderType/
+	// RenderTypeFeatureRenderer - the specific dispatch path Iris's program-override mixin
+	// instruments (confirmed from the user's own log stack trace during the fog-free pipeline
+	// investigation: the crash ran through PreparedRenderType.wrapMethod$...$iris$wrapBuffer inside
+	// RenderTypeFeatureRenderer.executeGroup). This mode never calls submitCustomGeometry/submitText
+	// at all, so that failure mode structurally cannot recur here - unverified in-game either way,
+	// same caveat as the other experimental mode.
+	private static final Identifier NUMBERS_TEXTURE =
+			Identifier.fromNamespaceAndPath("smartlightoverlay", "textures/misc/light_level_numbers.png");
+	private static final Identifier DOT_TEXTURE =
+			Identifier.fromNamespaceAndPath("smartlightoverlay", "textures/misc/light_level_dot.png");
+	private static final Identifier SOLID_TEXTURE =
+			Identifier.fromNamespaceAndPath("smartlightoverlay", "textures/misc/light_level_solid.png");
+
+	// World-space half-width of a glyph quad at textScale=1.0 - a first-pass guess (this render path
+	// can't be visually checked in this environment; retune via config.textScale if it reads too
+	// small/large, the same way BASE_TEXT_SCALE/DOT_SCALE_BOOST were tuned for the text-based modes).
+	private static final float ATLAS_QUAD_HALF_SIZE = 0.3f;
+	// Dots get their own (smaller) size rather than reusing DOT_SCALE_BOOST, which was tuned for the
+	// font-glyph modes where the "█" glyph only covers part of its quad. Here the dot texture fills
+	// its quad edge to edge, so the boost made every marker 1.35 blocks wide - wider than the block
+	// it marks, which read as a solid carpet over the floor rather than a marker on it.
+	private static final float ATLAS_DOT_HALF_SIZE = 0.18f;
+	// numbers atlas is a 4x4 grid, one cell per light-level value 0-15 (col = value & 3, row = value
+	// >> 2), matching MiniHud's own light_level_numbers.png layout exactly.
+	private static final float ATLAS_CELL = 0.25f;
+	private static final float ATLAS_BACKGROUND_SCALE = 1.3f;
+
+	private static final RenderPipeline TEX_ATLAS_PIPELINE = RenderPipeline.builder()
+			.withLocation(Identifier.fromNamespaceAndPath("smartlightoverlay", "pipeline/tex_atlas"))
+			.withVertexShader("core/position_tex_color")
+			.withFragmentShader("core/position_tex_color")
+			.withBindGroupLayout(BindGroupLayouts.GLOBALS)
+			.withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
+			.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+			.withPrimitiveTopology(PrimitiveTopology.QUADS)
+			.withDepthStencilState(DepthStencilState.DEFAULT)
+			.build();
+
+	// Iris (or Oculus, its predecessor) hooks GPU pipeline compilation via a hardcoded whitelist of
+	// specific *vanilla* pipeline instances/locations, not a general "is this pipeline registered"
+	// check - a pipeline this mod builds at runtime has no entry in that whitelist, so Iris's
+	// managed compositing pass doesn't know what to do with it. Testing confirmed this exactly:
+	// the experimental pipeline rendered nothing (and disrupted MiniHud's own rendering) with a
+	// shader pack active, then worked correctly the instant shaders were disabled. Registering our
+	// pipeline into vanilla's own RenderPipelines registry would NOT fix this - Iris's whitelist is
+	// its own internal table, unrelated to vanilla's. So instead: detect Iris via its public compat
+	// API (IrisApi#isShaderPackInUse, reflected so this mod stays fully Iris-optional at compile and
+	// run time) and silently fall back to the proven-safe stable pipeline whenever a shader pack is
+	// active, regardless of the config toggle.
+	private static final Method IRIS_IS_SHADER_PACK_IN_USE;
+	private static final Object IRIS_API_INSTANCE;
+
+	static {
+		Method isShaderPackInUse = null;
+		Object apiInstance = null;
+		try {
+			Class<?> irisApiClass = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+			apiInstance = irisApiClass.getMethod("getInstance").invoke(null);
+			isShaderPackInUse = irisApiClass.getMethod("isShaderPackInUse");
+		} catch (ReflectiveOperationException | LinkageError ignored) {
+			// Iris/Oculus not installed - stays permanently disabled below, no behavior change.
+		}
+		IRIS_IS_SHADER_PACK_IN_USE = isShaderPackInUse;
+		IRIS_API_INSTANCE = apiInstance;
+	}
+
+	private static boolean isShaderPackActive() {
+		if (IRIS_IS_SHADER_PACK_IN_USE == null) {
+			return false;
+		}
+		try {
+			return (boolean) IRIS_IS_SHADER_PACK_IN_USE.invoke(IRIS_API_INSTANCE);
+		} catch (ReflectiveOperationException ignored) {
+			return false;
+		}
+	}
 
 	private enum Severity {
 		SAFE,
@@ -249,6 +403,11 @@ public class LightOverlayHud {
 		return !state.is(BlockTags.PREVENT_MOB_SPAWNING_INSIDE);
 	}
 
+	// Registered on LevelRenderEvents.COLLECT_SUBMITS - the STABLE/EXPERIMENTAL_FOG_FREE modes both
+	// genuinely belong here, since they submit geometry into the collector for the renderer to draw
+	// later in the frame. EXPERIMENTAL_TEXTURE_ATLAS is handled by renderTextureAtlasHook instead
+	// (registered on a later event) - see that method's comment for why COLLECT_SUBMITS is the wrong
+	// hook for a manual/immediate GPU draw.
 	public void render(LevelRenderContext context) {
 		if (cachedCandidates.isEmpty()) {
 			return;
@@ -261,16 +420,24 @@ public class LightOverlayHud {
 		}
 
 		SmartLightOverlayConfig config = SmartLightOverlayClient.config();
+		if (config.renderPipelineMode == SmartLightOverlayConfig.RenderPipelineMode.EXPERIMENTAL_TEXTURE_ATLAS) {
+			return;
+		}
+
 		boolean nether = level.dimension() == Level.NETHER;
 		SmartLightOverlayConfig.DisplayMode mode = nether ? config.preferredModeNether : config.preferredModeOverworldEnd;
 
 		CameraRenderState cameraRenderState = context.levelState().cameraRenderState;
 		Vec3 cameraPos = cameraRenderState.pos;
 		PoseStack poseStack = context.poseStack();
-		SubmitNodeCollector submitNodeCollector = context.submitNodeCollector();
 
+		SubmitNodeCollector submitNodeCollector = context.submitNodeCollector();
 		Font font = client.font;
 		float scale = BASE_TEXT_SCALE * config.textScale;
+		// Checked once per frame, not per candidate - see the field comment above for why this
+		// overrides the config toggle whenever a shader pack is active.
+		boolean useFogFreePipeline = config.renderPipelineMode == SmartLightOverlayConfig.RenderPipelineMode.EXPERIMENTAL_FOG_FREE
+				&& !isShaderPackActive();
 
 		for (BlockPos pos : cachedCandidates) {
 			// Re-fetched live every frame rather than cached at scan time - the light engine takes
@@ -327,16 +494,21 @@ public class LightOverlayHud {
 			poseStack.translate(worldX - cameraPos.x, worldY - cameraPos.y, worldZ - cameraPos.z);
 			poseStack.mulPose(Axis.XP.rotationDegrees(ROTATION_DEGREES));
 			poseStack.scale(candidateScale, candidateScale, candidateScale);
-			// NORMAL, not POLYGON_OFFSET - the latter nudges the text's effective depth closer to
-			// the camera to avoid z-fighting against whatever it's drawn flush against (e.g. a
-			// sign's own background). We already avoid z-fighting with our own floor manually via
-			// the +0.02 world Y offset above, so that depth-cheat was redundant - and in the
-			// Nether's dense multi-level lattice architecture, stacking both nudges together is a
-			// plausible cause of a reported angle-dependent brightness artifact (two overlapping
-			// dots on different Y-levels blending together from some viewing angles) - unverified,
-			// but removing the redundant nudge is a safe, well-justified simplification regardless.
-			submitNodeCollector.submitText(poseStack, x, y, visualText, dropShadow, Font.DisplayMode.NORMAL,
-					LightCoordsUtil.FULL_BRIGHT, color, backgroundColor, outlineColor);
+			if (useFogFreePipeline) {
+				submitFogFreeText(submitNodeCollector, poseStack, font, x, y, visualText, dropShadow,
+						LightCoordsUtil.FULL_BRIGHT, color, backgroundColor, outlineColor);
+			} else {
+				// NORMAL, not POLYGON_OFFSET - the latter nudges the text's effective depth closer to
+				// the camera to avoid z-fighting against whatever it's drawn flush against (e.g. a
+				// sign's own background). We already avoid z-fighting with our own floor manually via
+				// the +0.02 world Y offset above, so that depth-cheat was redundant - and in the
+				// Nether's dense multi-level lattice architecture, stacking both nudges together is a
+				// plausible cause of a reported angle-dependent brightness artifact (two overlapping
+				// dots on different Y-levels blending together from some viewing angles) - unverified,
+				// but removing the redundant nudge is a safe, well-justified simplification regardless.
+				submitNodeCollector.submitText(poseStack, x, y, visualText, dropShadow, Font.DisplayMode.NORMAL,
+						LightCoordsUtil.FULL_BRIGHT, color, backgroundColor, outlineColor);
+			}
 			poseStack.popPose();
 		}
 	}
@@ -372,5 +544,238 @@ public class LightOverlayHud {
 		g += (int) ((255 - g) * BRIGHTEN_AMOUNT);
 		b += (int) ((255 - b) * BRIGHTEN_AMOUNT);
 		return (r << 16) | (g << 8) | b;
+	}
+
+	// EXPERIMENTAL. Mirrors vanilla's own TextFeatureRenderer.buildGroup (decompile-verified) - the
+	// two-pass 8x outline + fill split when outlineColor != 0, glyphs grouped by font page via
+	// TextRenderable.Styled/TextRenderable.renderType(SEE_THROUGH) - except each page's batch is
+	// submitted through our fog-free/depth-tested RenderType (see noFogVariant) via
+	// submitCustomGeometry instead of vanilla's normal submitText path, which is hardcoded to only
+	// the three built-in Font.DisplayMode pipelines and can't be pointed at a custom one.
+	private void submitFogFreeText(SubmitNodeCollector submitNodeCollector, PoseStack poseStack, Font font,
+			float x, float y, FormattedCharSequence visualText, boolean dropShadow, int lightCoords, int color,
+			int backgroundColor, int outlineColor) {
+		Map<RenderType, List<TextRenderable>> batches = new LinkedHashMap<>();
+		Font.GlyphVisitor collector = new Font.GlyphVisitor() {
+			@Override
+			public void acceptRenderable(TextRenderable renderable) {
+				RenderType page = renderable.renderType(Font.DisplayMode.SEE_THROUGH);
+				batches.computeIfAbsent(page, unused -> new ArrayList<>()).add(renderable);
+			}
+		};
+
+		if (outlineColor != 0) {
+			font.prepare8xTextOutline(visualText, x, y, outlineColor).visit(collector);
+		}
+		font.prepareText(visualText, x, y, color, dropShadow, false, backgroundColor).visit(collector);
+
+		for (Map.Entry<RenderType, List<TextRenderable>> entry : batches.entrySet()) {
+			RenderType fogFreeType = noFogVariant(entry.getKey());
+			List<TextRenderable> renderables = entry.getValue();
+			submitNodeCollector.submitCustomGeometry(poseStack, fogFreeType, (pose, consumer) -> {
+				Matrix4fc matrix = pose.pose();
+				for (TextRenderable renderable : renderables) {
+					renderable.render(matrix, consumer, lightCoords, false);
+				}
+			});
+		}
+	}
+
+	// Builds (once per font page, then cached) a RenderType identical to vanilla's own
+	// TEXT_PIPELINE_NO_FOG-equivalent text_see_through, bound to the same font-sheet texture as the
+	// given vanilla SEE_THROUGH RenderType - read via the access-widened RenderType.state/
+	// RenderSetup.textures fields rather than guessing an Identifier, so this stays correct even if
+	// a resource pack changes the font's glyph sheet(s).
+	private RenderType noFogVariant(RenderType vanillaSeeThrough) {
+		return noFogTypeCache.computeIfAbsent(vanillaSeeThrough, type -> {
+			Identifier texture = type.state.textures.get("Sampler0").location();
+			RenderSetup setup = RenderSetup.builder(TEXT_PIPELINE_NO_FOG)
+					.withTexture("Sampler0", texture)
+					.createRenderSetup();
+			return RenderType.create("smartlightoverlay_text_no_fog", setup);
+		});
+	}
+
+	// Entry point for EXPERIMENTAL_TEXTURE_ATLAS, called from the very end of LevelRenderer#render
+	// (see LevelRendererMixin for why it can't be any of the Fabric LevelRenderEvents, or any
+	// earlier point in the frame). By this point the frame graph is done and its main handle has
+	// been dropped, so the draw goes straight to gameRenderer.mainRenderTarget() - which is the same
+	// object the frame graph imported as "main", now holding the finished image.
+	public void renderTextureAtlasPass(CameraRenderState cameraState, Matrix4fc modelViewMatrix) {
+		if (cachedCandidates.isEmpty()) {
+			return;
+		}
+
+		Minecraft client = Minecraft.getInstance();
+		ClientLevel level = client.level;
+		if (level == null) {
+			return;
+		}
+
+		SmartLightOverlayConfig config = SmartLightOverlayClient.config();
+		if (config.renderPipelineMode != SmartLightOverlayConfig.RenderPipelineMode.EXPERIMENTAL_TEXTURE_ATLAS) {
+			return;
+		}
+
+		boolean nether = level.dimension() == Level.NETHER;
+		SmartLightOverlayConfig.DisplayMode mode = nether ? config.preferredModeNether : config.preferredModeOverworldEnd;
+
+		renderTextureAtlas(client, level, config, mode, nether, cameraState.pos, modelViewMatrix);
+	}
+
+	// One filtered/colored candidate ready to draw, in camera-relative world coordinates - computed
+	// once and shared between the optional background pass and the glyph pass below.
+	private record AtlasCandidate(float x, float y, float z, int blockLight, int color) {
+	}
+
+	// EXPERIMENTAL. See the field comment above TEX_ATLAS_PIPELINE for why this mode exists and how
+	// it differs from the other two. Two draw calls per frame (background box, then glyphs) instead
+	// of one per candidate - a plain BufferBuilder holding every candidate's quad, uploaded and drawn
+	// once, mirroring MiniHud's own batching (one BufferBuilder per overlay layer per frame). No
+	// PoseStack involved - see the comment on addFlatQuad for why.
+	private void renderTextureAtlas(Minecraft client, ClientLevel level, SmartLightOverlayConfig config,
+			SmartLightOverlayConfig.DisplayMode mode, boolean nether, Vec3 cameraPos, Matrix4fc modelViewMatrix) {
+		GpuDevice device = RenderSystem.tryGetDevice();
+		if (device == null) {
+			return;
+		}
+
+		boolean dot = config.showDotsInsteadOfNumbers;
+		boolean bright = config.brightText;
+
+		List<AtlasCandidate> visible = new ArrayList<>();
+		for (BlockPos pos : cachedCandidates) {
+			// Re-fetched live every frame, same reasoning as the other two render paths - see the
+			// comment above render() for why light level/severity is never cached alongside the
+			// (slow-changing) structural eligibility scan.
+			int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
+			Severity severity = severityFor(level, pos, blockLight, nether);
+			if (!isShown(severity, mode)) {
+				continue;
+			}
+			int rgb = colorFor(severity, nether);
+			if (bright) {
+				rgb = brighten(rgb);
+			}
+			visible.add(new AtlasCandidate(
+					(float) (pos.getX() + 0.5 - cameraPos.x),
+					(float) (pos.getY() + 0.02 - cameraPos.y),
+					(float) (pos.getZ() + 0.5 - cameraPos.z),
+					blockLight,
+					0xFF000000 | rgb));
+		}
+		if (visible.isEmpty()) {
+			return;
+		}
+
+		float half = (dot ? ATLAS_DOT_HALF_SIZE : ATLAS_QUAD_HALF_SIZE) * config.textScale;
+
+		// Background box first (drawn behind/below the glyphs, same +bright-mode purpose as the
+		// other two modes' outline+background), then the glyphs on top - two separate draw calls
+		// since they use different textures.
+		if (bright) {
+			AbstractTexture backgroundTexture = client.getTextureManager().getTexture(SOLID_TEXTURE);
+			BufferBuilder builder = newAtlasBuilder(visible.size());
+			float backgroundHalf = half * ATLAS_BACKGROUND_SCALE;
+			for (AtlasCandidate candidate : visible) {
+				addFlatQuad(builder, candidate.x(), candidate.y() - 0.001f, candidate.z(),
+						backgroundHalf, 0f, 0f, 1f, 1f, 0x90000000);
+			}
+			drawAtlasBuffer(device, "smartlightoverlay:light_level/background", builder, backgroundTexture, modelViewMatrix);
+		}
+
+		Identifier glyphTextureId = dot ? DOT_TEXTURE : NUMBERS_TEXTURE;
+		AbstractTexture glyphTexture = client.getTextureManager().getTexture(glyphTextureId);
+		BufferBuilder builder = newAtlasBuilder(visible.size());
+		for (AtlasCandidate candidate : visible) {
+			float u0 = 0f;
+			float v0 = 0f;
+			float u1 = 1f;
+			float v1 = 1f;
+			if (!dot) {
+				int level16 = Math.min(candidate.blockLight(), 15);
+				int col = level16 & 3;
+				int row = level16 >> 2;
+				u0 = col * ATLAS_CELL;
+				v0 = row * ATLAS_CELL;
+				u1 = u0 + ATLAS_CELL;
+				v1 = v0 + ATLAS_CELL;
+			}
+			addFlatQuad(builder, candidate.x(), candidate.y(), candidate.z(), half, u0, v0, u1, v1,
+					candidate.color());
+		}
+		drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs", builder, glyphTexture, modelViewMatrix);
+	}
+
+	private static BufferBuilder newAtlasBuilder(int candidateCount) {
+		ByteBufferBuilder alloc =
+				new ByteBufferBuilder(DefaultVertexFormat.POSITION_TEX_COLOR.getVertexSize() * 4 * Math.max(candidateCount, 1));
+		return new BufferBuilder(alloc, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+	}
+
+	// A flat (constant-Y), north-up quad - no rotation needed unlike the font-glyph modes, since a
+	// plain textured quad has no "reading direction" to get wrong (matches MiniHud's own NORTH-case
+	// vertex layout in OverlayRendererLightLevel#renderLightLevelTextureColor, decompile-verified).
+	// No PoseStack/Matrix4f involved: x/y/z are already fully camera-relative (computed by directly
+	// subtracting cameraPos in renderTextureAtlas, matching MiniHud's own approach exactly - it uses
+	// a bare, never-transformed PoseStack for this same reason) - the real camera view/rotation is
+	// applied once, separately, via the DynamicTransforms GPU uniform in drawAtlasBuffer. Also
+	// passing these through context.poseStack()'s pose here (an earlier, wrong attempt) applied that
+	// same camera transform a second time on top, which is what turned every quad into one giant,
+	// floor-covering, wrongly-placed shape.
+	private static void addFlatQuad(BufferBuilder builder, float x, float y, float z, float half,
+			float u0, float v0, float u1, float v1, int color) {
+		builder.addVertex(x - half, y, z - half).setUv(u0, v0).setColor(color);
+		builder.addVertex(x - half, y, z + half).setUv(u0, v1).setColor(color);
+		builder.addVertex(x + half, y, z + half).setUv(u1, v1).setColor(color);
+		builder.addVertex(x + half, y, z - half).setUv(u1, v0).setColor(color);
+	}
+
+	// Manual upload + GPU draw, mirroring MiniHud's RenderObjectVbo#drawInternal (decompiled from its
+	// actual jar) - deliberately NOT going through SubmitNodeCollector/submitCustomGeometry, see the
+	// field comment above TEX_ATLAS_PIPELINE for why. Builds a fresh, transient vertex buffer every
+	// call rather than caching/reusing one across frames like RenderObjectVbo does - simpler and
+	// lower-risk to reason about without being able to test in-game, at the cost of a GPU buffer
+	// alloc+upload per draw call (two per frame, whenever this mode is active); revisit only if that
+	// ever turns out to be a measurable performance problem.
+	private static void drawAtlasBuffer(GpuDevice device, String label, BufferBuilder builder, AbstractTexture texture,
+			Matrix4fc modelViewMatrix) {
+		try (MeshData meshData = builder.build()) {
+			if (meshData == null) {
+				return;
+			}
+			CommandEncoder encoder = device.createCommandEncoder();
+			// USAGE_COPY_DST is required alongside USAGE_VERTEX - writeToBuffer is a copy under the
+			// hood, and a buffer that isn't flagged as a copy destination throws IllegalStateException
+			// at draw time ("Buffer needs USAGE_COPY_DST to be a destination for a copy").
+			GpuBuffer vertexBuffer = device.createBuffer(() -> label + " VertexBuffer",
+					GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST,
+					(long) meshData.vertexBuffer().remaining());
+			try {
+				encoder.writeToBuffer(vertexBuffer.slice(), meshData.vertexBuffer());
+
+				RenderSystem.AutoStorageIndexBuffer indexBuffer = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+				int indexCount = meshData.drawState().indexCount();
+				GpuBuffer indices = indexBuffer.getBuffer(indexCount);
+
+				RenderTarget target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+				GpuTextureView colorView = target.getColorTextureView();
+				GpuTextureView depthView = target.useDepth ? target.getDepthTextureView() : null;
+
+				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(modelViewMatrix));
+				try (RenderPass pass = encoder.createRenderPass(() -> label, colorView, Optional.empty(), depthView,
+						OptionalDouble.empty())) {
+					pass.setPipeline(TEX_ATLAS_PIPELINE);
+					RenderSystem.bindDefaultUniforms(pass);
+					pass.setUniform("DynamicTransforms", transform);
+					pass.setVertexBuffer(0, vertexBuffer.slice());
+					pass.setIndexBuffer(indices, indexBuffer.type());
+					pass.bindTexture("Sampler0", texture.getTextureView(), texture.getSampler());
+					pass.drawIndexed(indexCount, 1, 0, 0, 0);
+				}
+			} finally {
+				vertexBuffer.close();
+			}
+		}
 	}
 }

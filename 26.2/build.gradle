@@ -14,6 +14,8 @@ repositories {
 loom {
 	splitEnvironmentSourceSets()
 
+	accessWidenerPath = file("src/main/resources/smartlightoverlay.accesswidener")
+
 	mods {
 		"smartlightoverlay" {
 			sourceSet sourceSets.main
