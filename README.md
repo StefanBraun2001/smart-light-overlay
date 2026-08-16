@@ -9,7 +9,8 @@ Current build: **A0.2** (alpha), **MC 26.2 only**. Grab a built jar from the
 [Releases](../../releases) page, or build from source with `./gradlew build`
 inside `26.2/`.
 
-**Not yet on Modrinth** - GitHub releases only for now.
+**GitHub releases only** - this mod is not published on Modrinth and there
+are no plans to.
 
 ## Install
 
