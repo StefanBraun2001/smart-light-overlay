@@ -438,6 +438,7 @@ public class LightOverlayHud {
 		// overrides the config toggle whenever a shader pack is active.
 		boolean useFogFreePipeline = config.renderPipelineMode == SmartLightOverlayConfig.RenderPipelineMode.EXPERIMENTAL_FOG_FREE
 				&& !isShaderPackActive();
+		float orientation = orientationDegrees(config, client);
 
 		for (BlockPos pos : cachedCandidates) {
 			// Re-fetched live every frame rather than cached at scan time - the light engine takes
@@ -492,6 +493,11 @@ public class LightOverlayHud {
 
 			poseStack.pushPose();
 			poseStack.translate(worldX - cameraPos.x, worldY - cameraPos.y, worldZ - cameraPos.z);
+			// Spin about world Y first, then lay the text down onto the ground plane - doing it in
+			// this order keeps the spin a plain compass rotation about the block's own center.
+			if (orientation != 0f) {
+				poseStack.mulPose(Axis.YP.rotationDegrees(orientation));
+			}
 			poseStack.mulPose(Axis.XP.rotationDegrees(ROTATION_DEGREES));
 			poseStack.scale(candidateScale, candidateScale, candidateScale);
 			if (useFogFreePipeline) {
@@ -511,6 +517,28 @@ public class LightOverlayHud {
 			}
 			poseStack.popPose();
 		}
+	}
+
+	// Rotation (degrees) to apply about world +Y so the numbers read the way numberOrientation asks,
+	// computed once per frame and shared by all three render paths. Zero is the original/default
+	// layout: glyph tops point north, i.e. upright when you're facing north.
+	//
+	// Axis.YP.rotationDegrees(t) sends a glyph-top of -Z to (-sin t, 0, -cos t), so a top pointing
+	// west needs t=90, south t=180, east t=270. For the follow modes the top has to point the way
+	// the camera is looking - camera yaw 0 is south (+Z), giving a look vector of
+	// (-sin(yaw), 0, cos(yaw)), and solving (-sin t, -cos t) = (-sin(yaw), cos(yaw)) gives
+	// t = 180 - yaw. (Sanity check: looking north is yaw 180, which lands back on t=0.)
+	private static float orientationDegrees(SmartLightOverlayConfig config, Minecraft client) {
+		return switch (config.numberOrientation) {
+			case FACING_NORTH -> 0f;
+			case FACING_WEST -> 90f;
+			case FACING_SOUTH -> 180f;
+			case FACING_EAST -> 270f;
+			case FOLLOW_PLAYER_SMOOTH -> 180f - client.gameRenderer.mainCamera().yRot();
+			// Snapped to the nearest quarter turn so the numbers hold still while you look around and
+			// only flip at the diagonals, rather than continuously spinning under the crosshair.
+			case FOLLOW_PLAYER_SNAPPED -> 180f - Math.round(client.gameRenderer.mainCamera().yRot() / 90f) * 90f;
+		};
 	}
 
 	private static boolean isShown(Severity severity, SmartLightOverlayConfig.DisplayMode mode) {
@@ -669,6 +697,9 @@ public class LightOverlayHud {
 		}
 
 		float half = (dot ? ATLAS_DOT_HALF_SIZE : ATLAS_QUAD_HALF_SIZE) * config.textScale;
+		float orientation = (float) Math.toRadians(orientationDegrees(config, client));
+		float cos = (float) Math.cos(orientation);
+		float sin = (float) Math.sin(orientation);
 
 		// Background box first (drawn behind/below the glyphs, same +bright-mode purpose as the
 		// other two modes' outline+background), then the glyphs on top - two separate draw calls
@@ -679,7 +710,7 @@ public class LightOverlayHud {
 			float backgroundHalf = half * ATLAS_BACKGROUND_SCALE;
 			for (AtlasCandidate candidate : visible) {
 				addFlatQuad(builder, candidate.x(), candidate.y() - 0.001f, candidate.z(),
-						backgroundHalf, 0f, 0f, 1f, 1f, 0x90000000);
+						backgroundHalf, 0f, 0f, 1f, 1f, 0x90000000, cos, sin);
 			}
 			drawAtlasBuffer(device, "smartlightoverlay:light_level/background", builder, backgroundTexture, modelViewMatrix);
 		}
@@ -702,7 +733,7 @@ public class LightOverlayHud {
 				v1 = v0 + ATLAS_CELL;
 			}
 			addFlatQuad(builder, candidate.x(), candidate.y(), candidate.z(), half, u0, v0, u1, v1,
-					candidate.color());
+					candidate.color(), cos, sin);
 		}
 		drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs", builder, glyphTexture, modelViewMatrix);
 	}
@@ -723,12 +754,21 @@ public class LightOverlayHud {
 	// passing these through context.poseStack()'s pose here (an earlier, wrong attempt) applied that
 	// same camera transform a second time on top, which is what turned every quad into one giant,
 	// floor-covering, wrongly-placed shape.
+	// The numberOrientation spin is baked into the corner offsets here rather than applied as a
+	// matrix like the text modes do, since this path deliberately has no PoseStack. cos/sin follow
+	// the same convention as Axis.YP.rotationDegrees so both paths land on the same result: the
+	// v0 (glyph-top) corners sit at -Z when the angle is zero, and rotate from there.
 	private static void addFlatQuad(BufferBuilder builder, float x, float y, float z, float half,
-			float u0, float v0, float u1, float v1, int color) {
-		builder.addVertex(x - half, y, z - half).setUv(u0, v0).setColor(color);
-		builder.addVertex(x - half, y, z + half).setUv(u0, v1).setColor(color);
-		builder.addVertex(x + half, y, z + half).setUv(u1, v1).setColor(color);
-		builder.addVertex(x + half, y, z - half).setUv(u1, v0).setColor(color);
+			float u0, float v0, float u1, float v1, int color, float cos, float sin) {
+		addRotatedVertex(builder, x, y, z, -half, -half, cos, sin, u0, v0, color);
+		addRotatedVertex(builder, x, y, z, -half, half, cos, sin, u0, v1, color);
+		addRotatedVertex(builder, x, y, z, half, half, cos, sin, u1, v1, color);
+		addRotatedVertex(builder, x, y, z, half, -half, cos, sin, u1, v0, color);
+	}
+
+	private static void addRotatedVertex(BufferBuilder builder, float x, float y, float z, float dx, float dz,
+			float cos, float sin, float u, float v, int color) {
+		builder.addVertex(x + dx * cos + dz * sin, y, z - dx * sin + dz * cos).setUv(u, v).setColor(color);
 	}
 
 	// Manual upload + GPU draw, mirroring MiniHud's RenderObjectVbo#drawInternal (decompiled from its

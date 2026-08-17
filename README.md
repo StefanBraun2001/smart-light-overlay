@@ -5,7 +5,7 @@ and draws a colored, floating light-level number (or dot) flat on top of
 each one - a Light Level Overlay Reloaded / Lighty / MiniHud-style overlay,
 with dimension-aware coloring and a few extra options.
 
-Current build: **A0.2** (alpha), **MC 26.2 only**. Grab a built jar from the
+Current build: **A0.2.1** (alpha), **MC 26.2 only**. Grab a built jar from the
 [Releases](../../releases) page, or build from source with `./gradlew build`
 inside `26.2/`.
 
@@ -46,6 +46,11 @@ Needs Fabric Loader + **Fabric API**. Also install **Cloth Config API**
   dimension, with a short confirmation message above the hotbar.
 - **Numbers or dots**: switch between the light-level digit and a plain
   colored square, independently sized.
+- **Number orientation**: pin the numbers to a fixed compass direction
+  (named for the direction you'd be facing when they read upright), or have
+  them follow your view so they're always upright - either snapped to
+  quarter turns, so they only flip when you cross a diagonal, or rotating
+  smoothly with you. Dots are square, so this doesn't affect them.
 - **Bright mode**: lightens the colors toward white and adds an outline,
   drop shadow, and background box for much stronger contrast against busy
   terrain (MiniHud-style).

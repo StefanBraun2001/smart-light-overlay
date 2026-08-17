@@ -60,6 +60,23 @@ public class SmartLightOverlayConfig implements ConfigData {
 	@ConfigEntry.Gui.Tooltip
 	public boolean brightText = false;
 
+	// Which way the numbers read on the ground. The four fixed values are named for the direction
+	// you'd be facing when a number looks upright; FOLLOW_PLAYER_* instead re-orient them as you
+	// turn, so they're always upright from wherever you're standing. Only affects numbers - dots
+	// are square and look identical at every angle.
+	public enum NumberOrientation {
+		FACING_NORTH,
+		FACING_EAST,
+		FACING_SOUTH,
+		FACING_WEST,
+		FOLLOW_PLAYER_SNAPPED,
+		FOLLOW_PLAYER_SMOOTH
+	}
+
+	@ConfigEntry.Gui.Tooltip
+	@ConfigEntry.Gui.EnumHandler(option = ConfigEntry.Gui.EnumHandler.EnumDisplayOption.BUTTON)
+	public NumberOrientation numberOrientation = NumberOrientation.FACING_NORTH;
+
 	// Three ways to draw the numbers/dots, kept side by side rather than replacing one another -
 	// see the lang tooltip for what each one is and why it exists. STABLE is the original,
 	// thoroughly tested approach and stays the default; the other two are experimental fallback
