@@ -77,6 +77,42 @@ public class SmartLightOverlayConfig implements ConfigData {
 	@ConfigEntry.Gui.EnumHandler(option = ConfigEntry.Gui.EnumHandler.EnumDisplayOption.BUTTON)
 	public NumberOrientation numberOrientation = NumberOrientation.FACING_NORTH;
 
+	// On-screen readout of the block light at the block you're currently standing in - the same
+	// block vanilla's F3 light line reports on. Off by default: it's an extra always-visible HUD
+	// element, and the world overlay already covers every case except the ones it structurally
+	// can't (water, most obviously, where nothing is ever drawn but Drowned still spawn).
+	@ConfigEntry.Gui.Tooltip
+	public boolean showLightHudLine = false;
+
+	// Anchor + inward offset rather than raw screen coordinates, so the line stays where you put
+	// it across window resizes and GUI-scale changes.
+	public enum HudAnchor {
+		TOP_LEFT,
+		TOP_CENTER,
+		TOP_RIGHT,
+		BOTTOM_LEFT,
+		BOTTOM_CENTER,
+		BOTTOM_RIGHT
+	}
+
+	@ConfigEntry.Gui.Tooltip
+	@ConfigEntry.Gui.EnumHandler(option = ConfigEntry.Gui.EnumHandler.EnumDisplayOption.BUTTON)
+	public HudAnchor lightHudAnchor = HudAnchor.TOP_LEFT;
+
+	@ConfigEntry.Gui.Tooltip
+	@ConfigEntry.BoundedDiscrete(min = 0, max = 400)
+	public int lightHudOffsetX = 4;
+
+	@ConfigEntry.Gui.Tooltip
+	@ConfigEntry.BoundedDiscrete(min = 0, max = 400)
+	public int lightHudOffsetY = 4;
+
+	@ConfigEntry.Gui.Tooltip
+	public float lightHudScale = 1.0f;
+
+	@ConfigEntry.Gui.Tooltip
+	public boolean lightHudBackground = true;
+
 	// Three ways to draw the numbers/dots, kept side by side rather than replacing one another -
 	// see the lang tooltip for what each one is and why it exists. STABLE is the original,
 	// thoroughly tested approach and stays the default; the other two are experimental fallback

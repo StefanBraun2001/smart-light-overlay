@@ -7,6 +7,7 @@ import me.shedaniel.autoconfig.serializer.GsonConfigSerializer;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -56,6 +57,10 @@ public class SmartLightOverlayClient implements ClientModInitializer {
 				}
 			}
 		});
+
+		HudElementRegistry.addLast(
+				Identifier.fromNamespaceAndPath(MOD_ID, "light_level_line"),
+				new LightLevelHudLine());
 
 		hud = new LightOverlayHud();
 		LevelRenderEvents.COLLECT_SUBMITS.register(hud::render);

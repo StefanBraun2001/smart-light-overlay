@@ -236,7 +236,7 @@ public class LightOverlayHud {
 		}
 	}
 
-	private enum Severity {
+	enum Severity {
 		SAFE,
 		MEDIUM,
 		SEVERE
@@ -355,7 +355,7 @@ public class LightOverlayHud {
 
 	// Light level/severity, re-derived fresh every render frame instead of cached at scan time -
 	// see the comment above render() for why this split exists.
-	private static Severity severityFor(ClientLevel level, BlockPos pos, int blockLight, boolean nether) {
+	static Severity severityFor(ClientLevel level, BlockPos pos, int blockLight, boolean nether) {
 		if (nether) {
 			if (blockLight <= 7) {
 				return Severity.SEVERE;
@@ -549,7 +549,7 @@ public class LightOverlayHud {
 		};
 	}
 
-	private static int colorFor(Severity severity, boolean nether) {
+	static int colorFor(Severity severity, boolean nether) {
 		if (nether) {
 			return switch (severity) {
 				case SEVERE -> COLOR_BLUE;

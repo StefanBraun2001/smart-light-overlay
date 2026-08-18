@@ -5,7 +5,7 @@ and draws a colored, floating light-level number (or dot) flat on top of
 each one - a Light Level Overlay Reloaded / Lighty / MiniHud-style overlay,
 with dimension-aware coloring and a few extra options.
 
-Current build: **A0.2.1** (alpha), **MC 26.2 only**. Grab a built jar from the
+Current build: **A0.2.2** (alpha), **MC 26.2 only**. Grab a built jar from the
 [Releases](../../releases) page, or build from source with `./gradlew build`
 inside `26.2/`.
 
@@ -51,6 +51,14 @@ Needs Fabric Loader + **Fabric API**. Also install **Cloth Config API**
   them follow your view so they're always upright - either snapped to
   quarter turns, so they only flip when you cross a diagonal, or rotating
   smoothly with you. Dots are square, so this doesn't affect them.
+- **On-screen light readout** (optional, off by default): a small
+  configurable `Light: x` line showing the block light at the block you're
+  standing in - the same block vanilla's F3 light line reports on - colored
+  by the same severity tiers as the overlay. Anchor it to any screen corner
+  or edge with your own offset, scale, and optional background plate. Mainly
+  useful for **water**: the overlay never draws there (water has no spawnable
+  floor), but Drowned spawn in it under exactly the same light rules as land
+  mobs, so swim in and read the line.
 - **Bright mode**: lightens the colors toward white and adds an outline,
   drop shadow, and background box for much stronger contrast against busy
   terrain (MiniHud-style).
