@@ -5,56 +5,56 @@
 	"text.autoconfig.smartlightoverlay.title": "Smart Light Overlay",
 
 	"text.autoconfig.smartlightoverlay.option.preferredModeOverworldEnd": "Display mode (Overworld/End)",
-	"text.autoconfig.smartlightoverlay.option.preferredModeOverworldEnd.@Tooltip": "Which severity tiers get a number drawn in the Overworld and the End. ALL: every spawn candidate, including safe (green) ones. ORANGE_AND_RED (default): hide safe spots, show only the two more dangerous tiers. RED_ONLY: show only the most dangerous (red) tier.",
+	"text.autoconfig.smartlightoverlay.option.preferredModeOverworldEnd.@Tooltip": "Which severity tiers get drawn in the Overworld and the End.",
 
 	"text.autoconfig.smartlightoverlay.option.preferredModeNether": "Display mode (Nether)",
-	"text.autoconfig.smartlightoverlay.option.preferredModeNether.@Tooltip": "Which severity tiers get a number drawn in the Nether. Kept separate from the Overworld/End display mode since the Nether has no hidden/safe tier - every valid spawn candidate always gets some colored number there, so ALL (default) is usually what you want. ORANGE_AND_RED shows the RED (light 8-11) and BLUE (light 0-7, most dangerous) tiers and hides ORANGE (light 12-15); RED_ONLY shows only the BLUE tier.",
+	"text.autoconfig.smartlightoverlay.option.preferredModeNether.@Tooltip": "Which severity tiers get drawn in the Nether. ALL is usually what you want there.",
 
 	"text.autoconfig.smartlightoverlay.option.overlayEnabledOverworldEnd": "Overlay enabled (Overworld/End)",
-	"text.autoconfig.smartlightoverlay.option.overlayEnabledOverworldEnd.@Tooltip": "Manual master on/off switch for the Overworld and the End, toggled by the keybind below while in either of those dimensions. Ignored while 'Auto-toggle via held light source' is on.",
+	"text.autoconfig.smartlightoverlay.option.overlayEnabledOverworldEnd.@Tooltip": "Master switch for the Overworld and End, toggled by the keybind while in either.",
 
 	"text.autoconfig.smartlightoverlay.option.overlayEnabledNether": "Overlay enabled (Nether)",
-	"text.autoconfig.smartlightoverlay.option.overlayEnabledNether.@Tooltip": "Manual master on/off switch for the Nether only, toggled by the same keybind while in the Nether. Kept separate from the Overworld/End switch so you can leave one on and the other off. Ignored while 'Auto-toggle via held light source' is on.",
+	"text.autoconfig.smartlightoverlay.option.overlayEnabledNether.@Tooltip": "Master switch for the Nether only, toggled by the same keybind while there.",
 
 	"text.autoconfig.smartlightoverlay.option.autoToggleViaHeldLightSource": "Auto-toggle via held light source",
-	"text.autoconfig.smartlightoverlay.option.autoToggleViaHeldLightSource.@Tooltip": "When on, the overlay is shown only while you hold a light-emitting block item (torch, lantern, glowstone, etc.) in either hand, and both manual switches/the keybind above are bypassed entirely. When off (default), visibility is controlled only by the per-dimension switch/the keybind.",
+	"text.autoconfig.smartlightoverlay.option.autoToggleViaHeldLightSource.@Tooltip": "Show the overlay only while holding a light source, bypassing the switches above.",
 
 	"text.autoconfig.smartlightoverlay.option.renderDistance": "Render distance (blocks)",
-	"text.autoconfig.smartlightoverlay.option.renderDistance.@Tooltip": "How far out the overlay scans and renders, in blocks, equally in every direction (a sphere around your current position).",
+	"text.autoconfig.smartlightoverlay.option.renderDistance.@Tooltip": "How far out to scan and render, as a sphere. The main performance lever.",
 
 	"text.autoconfig.smartlightoverlay.option.scanIntervalTicks": "Scan interval (ticks)",
-	"text.autoconfig.smartlightoverlay.option.scanIntervalTicks.@Tooltip": "How often (in client ticks) the candidate list is recomputed. Also rescans immediately whenever you move to a different block position. Lower = more up to date, higher = better performance.",
+	"text.autoconfig.smartlightoverlay.option.scanIntervalTicks.@Tooltip": "How often the candidate list is rebuilt. Also rescans whenever you change block.",
 
 	"text.autoconfig.smartlightoverlay.option.textScale": "Text scale",
-	"text.autoconfig.smartlightoverlay.option.textScale.@Tooltip": "Size multiplier for the light-level numbers drawn on the ground. 1.0 is the default size; lower shrinks them, higher grows them.",
+	"text.autoconfig.smartlightoverlay.option.textScale.@Tooltip": "Size multiplier for the numbers/dots drawn on the ground.",
 
 	"text.autoconfig.smartlightoverlay.option.showDotsInsteadOfNumbers": "Show dots instead of numbers",
-	"text.autoconfig.smartlightoverlay.option.showDotsInsteadOfNumbers.@Tooltip": "When on, draws a plain colored dot instead of the light-level digit at each spawn candidate - same coloring/filtering rules, just less visually busy.",
+	"text.autoconfig.smartlightoverlay.option.showDotsInsteadOfNumbers.@Tooltip": "Draw a plain colored square instead of the light-level digit.",
 
 	"text.autoconfig.smartlightoverlay.option.brightText": "Bright text",
-	"text.autoconfig.smartlightoverlay.option.brightText.@Tooltip": "Lightens the number/dot colors toward white and adds a black outline, drop shadow, and semi-opaque background box (MiniHud-style) for much stronger contrast against busy terrain. Purely cosmetic.",
+	"text.autoconfig.smartlightoverlay.option.brightText.@Tooltip": "Lightens the colors and adds an outline, shadow and background box for contrast.",
 
 	"text.autoconfig.smartlightoverlay.option.numberOrientation": "Number orientation",
-	"text.autoconfig.smartlightoverlay.option.numberOrientation.@Tooltip": "Which way the light-level numbers read on the ground. FACING_NORTH (default), FACING_EAST, FACING_SOUTH, FACING_WEST: a fixed compass direction - each is named for the direction you'd be facing when the numbers look upright. FOLLOW_PLAYER_SNAPPED: re-orients as you turn, but snapped to quarter turns, so numbers hold still while you look around and only flip when you cross a diagonal. FOLLOW_PLAYER_SMOOTH: re-orients continuously, always perfectly upright but visibly rotating as you turn. Has no visible effect while 'Show dots instead of numbers' is on - dots are square and look the same at every angle.",
+	"text.autoconfig.smartlightoverlay.option.numberOrientation.@Tooltip": "Which way the numbers read: a fixed compass direction, or following your view.",
 
 	"text.autoconfig.smartlightoverlay.option.showLightHudLine": "Light line - show on screen",
-	"text.autoconfig.smartlightoverlay.option.showLightHudLine.@Tooltip": "Master switch for the on-screen light line - the four 'Light line' options below do nothing until this is on. Shows a small always-visible line reading 'Light: x': the block light at the block you're standing in, colored by the same severity tiers as the overlay. Reports on exactly the block vanilla's F3 light line does. Mainly useful where the overlay structurally can't help - water never gets a number (it has no spawnable floor), but Drowned spawn there under the same light rules as land mobs, so swim into the water you're proofing and this tells you what the overlay can't. Off by default.",
+	"text.autoconfig.smartlightoverlay.option.showLightHudLine.@Tooltip": "Master switch for the on-screen 'Light: x' line. The four options below need it on.",
 
 	"text.autoconfig.smartlightoverlay.option.lightHudAnchor": "Light line - screen corner",
-	"text.autoconfig.smartlightoverlay.option.lightHudAnchor.@Tooltip": "Which part of the screen the light line is anchored to. The offsets below are measured inward from there, so the line keeps its position when you resize the window or change GUI scale. Requires 'Light line - show on screen' to be on.",
+	"text.autoconfig.smartlightoverlay.option.lightHudAnchor.@Tooltip": "Which part of the screen the light line is anchored to.",
 
 	"text.autoconfig.smartlightoverlay.option.lightHudOffsetX": "Light line - horizontal offset",
-	"text.autoconfig.smartlightoverlay.option.lightHudOffsetX.@Tooltip": "How far the light line sits from the anchored edge horizontally, in GUI pixels. For the centered anchors this shifts it right of center instead.",
+	"text.autoconfig.smartlightoverlay.option.lightHudOffsetX.@Tooltip": "Horizontal distance from the anchored edge, in GUI pixels.",
 
 	"text.autoconfig.smartlightoverlay.option.lightHudOffsetY": "Light line - vertical offset",
-	"text.autoconfig.smartlightoverlay.option.lightHudOffsetY.@Tooltip": "How far the light line sits from the anchored edge vertically, in GUI pixels.",
+	"text.autoconfig.smartlightoverlay.option.lightHudOffsetY.@Tooltip": "Vertical distance from the anchored edge, in GUI pixels.",
 
 	"text.autoconfig.smartlightoverlay.option.lightHudScale": "Light line - scale",
 	"text.autoconfig.smartlightoverlay.option.lightHudScale.@Tooltip": "Size multiplier for the light line. 1.0 is normal text size.",
 
 	"text.autoconfig.smartlightoverlay.option.lightHudBackground": "Light line - background box",
-	"text.autoconfig.smartlightoverlay.option.lightHudBackground.@Tooltip": "Draws a semi-opaque dark plate behind the light line (MiniHud-style) so it stays readable against bright terrain and sky.",
+	"text.autoconfig.smartlightoverlay.option.lightHudBackground.@Tooltip": "Draw a dark plate behind the light line so it stays readable.",
 
 	"text.autoconfig.smartlightoverlay.option.renderPipelineMode": "Rendering pipeline (advanced)",
-	"text.autoconfig.smartlightoverlay.option.renderPipelineMode.@Tooltip": "Advanced - leave on STABLE unless you have a reason not to. STABLE (default, recommended): Minecraft's normal text renderer. Has one cosmetic quirk - numbers/dots can shift to a brighter/more saturated color depending on which way you're looking, especially in the Nether (fog blending in Minecraft's own text pipeline). The two experimental options only exist to work around that quirk, and each has its own trade-offs. EXPERIMENTAL_FOG_FREE: no color shift, but it renders incorrectly and disrupts other mods' world text (MiniHud especially) whenever a shader pack is active, so it automatically falls back to STABLE while Iris/Oculus reports one in use - meaning it does nothing for you if you play with shaders. EXPERIMENTAL_TEXTURE_ATLAS: draws the markers as plain textured images instead of text (the technique MiniHud's own light-level overlay uses), so there's no color shift by construction and it works with shader packs; it ignores the outline/drop-shadow part of Bright text (only the background box carries over), and its marker sizes are tuned separately, so Text scale won't match what the other two modes do at the same value. If anything looks broken after changing this, set it back to STABLE."
+	"text.autoconfig.smartlightoverlay.option.renderPipelineMode.@Tooltip": "Leave on STABLE unless you know why you want otherwise. See the guide."
 }

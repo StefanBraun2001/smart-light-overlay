@@ -7,6 +7,11 @@
 	"authors": [
 		"Stefan Braun"
 	],
+	"contact": {
+		"homepage": "https://github.com/StefanBraun2001/smart-light-overlay/blob/master/docs/GUIDE.md",
+		"sources": "https://github.com/StefanBraun2001/smart-light-overlay",
+		"issues": "https://github.com/StefanBraun2001/smart-light-overlay/issues"
+	},
 	"license": "MIT",
 	"environment": "client",
 	"accessWidener": "smartlightoverlay.accesswidener",

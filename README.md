@@ -5,9 +5,10 @@ and draws a colored, floating light-level number (or dot) flat on top of
 each one - a Light Level Overlay Reloaded / Lighty / MiniHud-style overlay,
 with dimension-aware coloring and a few extra options.
 
-Current build: **A0.2.2** (alpha), **MC 26.2 only**. Grab a built jar from the
+Current build: **A0.2.3** (alpha), **MC 26.2 only**. Grab a built jar from the
 [Releases](../../releases) page, or build from source with `./gradlew build`
-inside `26.2/`.
+inside `26.2/`. See [docs/GUIDE.md](docs/GUIDE.md) for a full walkthrough of
+every option.
 
 **GitHub releases only** - this mod is not published on Modrinth and there
 are no plans to.
@@ -69,31 +70,13 @@ Needs Fabric Loader + **Fabric API**. Also install **Cloth Config API**
   not a flat HUD overlay drawn through walls.
 - Cloth Config screen + Mod Menu entry.
 
-## Rendering pipeline (advanced - read before touching)
+## Rendering pipeline (advanced)
 
-The config has a **Rendering pipeline** setting with three options. **Leave it
-on `STABLE` unless you have a specific reason not to.** The two experimental
-options exist to work around one cosmetic quirk in `STABLE` - numbers/dots can
-shift to a brighter, more saturated color depending on which way you're looking
-(fog blending in Minecraft's own text renderer, most noticeable in the Nether) -
-and each brings its own trade-offs:
-
-- `STABLE` (default): Minecraft's normal text renderer. Has the view-angle
-  color shift. Everything else about it is well-tested.
-- `EXPERIMENTAL_FOG_FREE`: no color shift, but it renders incorrectly *and*
-  disrupts other mods' world text (MiniHud in particular) whenever a shader
-  pack is active, so it automatically falls back to `STABLE` while Iris/Oculus
-  reports one in use. In other words: it does nothing for you if you play with
-  shaders.
-- `EXPERIMENTAL_TEXTURE_ATLAS`: draws the markers as plain textured images
-  instead of text, so there's no color shift by construction and it works with
-  shader packs. It ignores the outline/drop-shadow half of **Bright mode**
-  (only the background box carries over), and the marker sizes are tuned
-  separately from the text modes, so `Text scale` will not match what the other
-  two modes do at the same value.
-
-If anything looks broken after changing this setting, set it back to `STABLE` -
-that path is unaffected by the other two.
+There's a **Rendering pipeline** setting with three options. **Leave it on
+`STABLE`** unless you have a specific reason not to - the two experimental
+options work around one cosmetic quirk and each brings its own trade-offs.
+[The guide](docs/GUIDE.md#rendering-pipeline-advanced) explains what they do
+and when either is worth it.
 
 ## Building from source
 
