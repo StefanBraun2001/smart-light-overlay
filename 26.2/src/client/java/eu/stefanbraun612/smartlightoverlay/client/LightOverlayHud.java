@@ -706,18 +706,18 @@ public class LightOverlayHud {
 		// since they use different textures.
 		if (bright) {
 			AbstractTexture backgroundTexture = client.getTextureManager().getTexture(SOLID_TEXTURE);
-			BufferBuilder builder = newAtlasBuilder(visible.size());
+			AtlasBuffer atlasBuffer = newAtlasBuilder(visible.size());
 			float backgroundHalf = half * ATLAS_BACKGROUND_SCALE;
 			for (AtlasCandidate candidate : visible) {
-				addFlatQuad(builder, candidate.x(), candidate.y() - 0.001f, candidate.z(),
+				addFlatQuad(atlasBuffer.builder(), candidate.x(), candidate.y() - 0.001f, candidate.z(),
 						backgroundHalf, 0f, 0f, 1f, 1f, 0x90000000, cos, sin);
 			}
-			drawAtlasBuffer(device, "smartlightoverlay:light_level/background", builder, backgroundTexture, modelViewMatrix);
+			drawAtlasBuffer(device, "smartlightoverlay:light_level/background", atlasBuffer, backgroundTexture, modelViewMatrix);
 		}
 
 		Identifier glyphTextureId = dot ? DOT_TEXTURE : NUMBERS_TEXTURE;
 		AbstractTexture glyphTexture = client.getTextureManager().getTexture(glyphTextureId);
-		BufferBuilder builder = newAtlasBuilder(visible.size());
+		AtlasBuffer atlasBuffer = newAtlasBuilder(visible.size());
 		for (AtlasCandidate candidate : visible) {
 			float u0 = 0f;
 			float v0 = 0f;
@@ -732,16 +732,26 @@ public class LightOverlayHud {
 				u1 = u0 + ATLAS_CELL;
 				v1 = v0 + ATLAS_CELL;
 			}
-			addFlatQuad(builder, candidate.x(), candidate.y(), candidate.z(), half, u0, v0, u1, v1,
+			addFlatQuad(atlasBuffer.builder(), candidate.x(), candidate.y(), candidate.z(), half, u0, v0, u1, v1,
 					candidate.color(), cos, sin);
 		}
-		drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs", builder, glyphTexture, modelViewMatrix);
+		drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs", atlasBuffer, glyphTexture, modelViewMatrix);
 	}
 
-	private static BufferBuilder newAtlasBuilder(int candidateCount) {
+	// Pairs a BufferBuilder with the ByteBufferBuilder backing it. ByteBufferBuilder is a separate
+	// AutoCloseable that owns the actual off-heap allocation (MemoryUtil-backed); the MeshData/Result
+	// that BufferBuilder.build() later returns only wraps a *view* into that memory and its close()
+	// is bookkeeping only, it never frees the pointer (bytecode-verified against ByteBufferBuilder.java
+	// - Result.close() just decrements an outstanding-result counter, ByteBufferBuilder.close() is the
+	// one that calls MemoryUtil's allocator.free). Leaving that unclosed - as this code used to - leaked
+	// native memory every frame this render path ran.
+	private record AtlasBuffer(ByteBufferBuilder alloc, BufferBuilder builder) {
+	}
+
+	private static AtlasBuffer newAtlasBuilder(int candidateCount) {
 		ByteBufferBuilder alloc =
 				new ByteBufferBuilder(DefaultVertexFormat.POSITION_TEX_COLOR.getVertexSize() * 4 * Math.max(candidateCount, 1));
-		return new BufferBuilder(alloc, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+		return new AtlasBuffer(alloc, new BufferBuilder(alloc, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR));
 	}
 
 	// A flat (constant-Y), north-up quad - no rotation needed unlike the font-glyph modes, since a
@@ -778,9 +788,11 @@ public class LightOverlayHud {
 	// lower-risk to reason about without being able to test in-game, at the cost of a GPU buffer
 	// alloc+upload per draw call (two per frame, whenever this mode is active); revisit only if that
 	// ever turns out to be a measurable performance problem.
-	private static void drawAtlasBuffer(GpuDevice device, String label, BufferBuilder builder, AbstractTexture texture,
+	private static void drawAtlasBuffer(GpuDevice device, String label, AtlasBuffer atlasBuffer, AbstractTexture texture,
 			Matrix4fc modelViewMatrix) {
-		try (MeshData meshData = builder.build()) {
+		// Declaration order matters: try-with-resources closes in reverse, so the MeshData/Result view
+		// is closed first and the ByteBufferBuilder's actual native allocation is freed after.
+		try (ByteBufferBuilder alloc = atlasBuffer.alloc(); MeshData meshData = atlasBuffer.builder().build()) {
 			if (meshData == null) {
 				return;
 			}
