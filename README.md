@@ -5,7 +5,7 @@ and draws a colored, floating light-level number (or dot) flat on top of
 each one - a Light Level Overlay Reloaded / Lighty / MiniHud-style overlay,
 with dimension-aware coloring and a few extra options.
 
-Current build: **A0.2.4** (alpha), **MC 26.2 only**. Grab a built jar from the
+Current build: **A0.2.5** (alpha), **MC 26.2 only**. Grab a built jar from the
 [Releases](../../releases) page, or build from source with `./gradlew build`
 inside `26.2/`. See [docs/GUIDE.md](docs/GUIDE.md) for a full walkthrough of
 every option.

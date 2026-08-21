@@ -4,6 +4,10 @@
 
 	"text.autoconfig.smartlightoverlay.title": "Smart Light Overlay",
 
+	"text.autoconfig.smartlightoverlay.category.overlay": "Overlay",
+	"text.autoconfig.smartlightoverlay.category.appearance": "Appearance",
+	"text.autoconfig.smartlightoverlay.category.lightline": "Light line",
+
 	"text.autoconfig.smartlightoverlay.option.preferredModeOverworldEnd": "Display mode (Overworld/End)",
 	"text.autoconfig.smartlightoverlay.option.preferredModeOverworldEnd.@Tooltip": "Which severity tiers get drawn in the Overworld and the End.",
 
