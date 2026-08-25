@@ -28,9 +28,10 @@ import net.minecraft.world.level.LightLayer;
  *
  * <p>One deliberate difference from F3: F3 shows {@code getRawBrightness(pos, 0)}, the combined
  * light with sky darkening forced off, so a sunlit pond reads a reassuring 15 at noon and stays
- * reading 15 at midnight. This shows the block-light component - the part you actually control
- * when placing light sources - and lets the color carry the sky-light story instead (orange means
- * "only safe while it's daylight up there").
+ * reading 15 at midnight. This defaults to showing the block-light component instead - the part
+ * you actually control when placing light sources - and lets the color carry the sky-light story
+ * (orange means "only safe while it's daylight up there"). {@code lightHudMode} can switch to
+ * showing sky light, or both side by side, if you want F3's combined picture back.
  */
 public class LightLevelHudLine implements HudElement {
 
@@ -71,11 +72,19 @@ public class LightLevelHudLine implements HudElement {
 
 		int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
 		boolean nether = level.dimension() == Level.NETHER;
+		// Coloring always uses block light regardless of lightHudMode - severity is a spawn-danger
+		// concept, not a display concept, and stays tied to the same quantity the world overlay
+		// colors by.
 		LightOverlayHud.Severity severity = LightOverlayHud.severityFor(level, pos, blockLight, nether, config);
 		int color = 0xFF000000 | LightOverlayHud.colorFor(severity, nether);
 
 		Font font = client.font;
-		String line = "Light: " + blockLight;
+		int skyLight = level.getBrightness(LightLayer.SKY, pos);
+		String line = switch (config.lightHudMode) {
+			case BLOCK -> "Light: " + blockLight;
+			case SKY -> "Light: " + skyLight;
+			case BOTH -> "Light: S" + skyLight + "|B" + blockLight;
+		};
 		float scale = Math.max(0.05f, config.lightHudScale);
 		int width = font.width(line);
 		int height = font.lineHeight;

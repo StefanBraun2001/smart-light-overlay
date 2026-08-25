@@ -140,13 +140,35 @@ than staying pinned to your stationary body.
 
   This has no visible effect in dot mode - a square looks the same at every
   angle.
+- **What to show** - which raw light quantity the number represents:
+  `BLOCK` (default - what the spawn/crop coloring is actually about),
+  `SKY`, or `BOTH`. `BOTH` draws two shrunk lines per marker, sky on top
+  (`S8`) and block below (`B13`) - useful on the crop overlay in particular,
+  since an open-sky farm's combined light is dominated by sky light (always
+  15 with a clear view up, day or night) and hides what the block light
+  actually is underneath it. This never changes the coloring, only the
+  number - severity and crop-growth thresholds always use their own correct
+  quantities regardless of what is displayed. No effect in dot mode.
+- **Label the two lines (S/B)** - on by default, only relevant when **What
+  to show** is `BOTH`. Prefixes the two lines/quads with `S`/`B` so it's
+  clear which is which, matching the light line's `S8|B13`. In `STABLE`/
+  `EXPERIMENTAL_FOG_FREE` this is a plain text prefix; in
+  `EXPERIMENTAL_TEXTURE_ATLAS` it instead swaps in two dedicated
+  pre-rendered texture atlases (that pipeline draws plain textured quads,
+  not text, so it can't compose an arbitrary letter onto a digit at draw
+  time). Turning it off falls back to two identical, unlabeled numbers
+  told apart only by position (sky above, block below).
 
 ## The on-screen light line
 
 Off by default. Turn on **Light line - show on screen** and you get a small
 always-visible line reading `Light: 7`, showing the block light at the block
 you are standing in, colored by the same severity tiers as the overlay. The
-four other **Light line** options do nothing until that switch is on.
+options below it do nothing until that switch is on.
+
+**What to show** works the same way as the world overlay's option above:
+`BLOCK` (default), `SKY`, or `BOTH` - which draws `Light: S8|B13` on one
+line instead of a single number.
 
 **Why it exists:** the overlay needs a valid spawn floor, so it can never
 mark water. But Drowned spawn in water gated by *exactly* the same light
@@ -161,10 +183,11 @@ those differ.
 
 **One deliberate difference from F3:** F3's light number is the combined
 value with sky darkening forced off, so a sunlit pond reads a reassuring `15`
-at noon *and* still reads `15` at midnight. This line shows the block-light
-component instead - the part you actually control by placing light sources -
-and lets the color carry the sky-light story, so orange means "only safe
-while it is daylight up there".
+at noon *and* still reads `15` at midnight. This line defaults to showing the
+block-light component instead - the part you actually control by placing
+light sources - and lets the color carry the sky-light story, so orange
+means "only safe while it is daylight up there". Set **What to show** to
+`SKY` or `BOTH` if you want F3's combined picture (or both numbers) back.
 
 Positioning uses an anchor plus an inward offset rather than raw screen
 coordinates, so the line keeps its place when you resize the window or change
@@ -204,13 +227,18 @@ forced off" is also why crops planted under open sky keep growing at night:
 the check always evaluates as if it were full daylight, unlike mob spawning,
 which cares about the actual current darkness.
 
-The number shown is that same combined-light value, not the block-light-only
-number the spawn overlay shows - so a fully sky-lit block might read `15`
-here even at night, the same way F3's own light line does. Marks farmland
-whether or not it currently has a crop planted, since the check position is
-identical either way. Uses the same render distance, scan interval, and
-appearance settings (numbers/dots, text scale, bright mode, rendering
-pipeline) as the spawn overlay - there is no separate set for this one.
+Coloring always uses the real combined light regardless of **What to show**
+(see Appearance above) - that setting only changes which number(s) are
+*displayed*. It defaults to block light, same as the spawn overlay, which on
+an open-sky farm is easy to misread: sky light there is always 15 (day or
+night, with a clear view up), so the combined value the color is based on
+can be 15 even where block light is 0. Set **What to show** to `SKY` or
+`BOTH` on the crop overlay specifically if you want to see what is actually
+driving the color. Marks farmland whether or not it currently has a crop
+planted, since the check position is identical either way. Uses the same
+render distance, scan interval, and appearance settings (numbers/dots, text
+scale, bright mode, rendering pipeline) as the spawn overlay - there is no
+separate set for this one.
 
 ## Rendering pipeline (advanced)
 

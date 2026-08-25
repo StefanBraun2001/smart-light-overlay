@@ -58,8 +58,17 @@
 	"text.autoconfig.smartlightoverlay.option.numberOrientation": "Number orientation",
 	"text.autoconfig.smartlightoverlay.option.numberOrientation.@Tooltip": "Which way the numbers read: a fixed compass direction, or following your view.",
 
+	"text.autoconfig.smartlightoverlay.option.overlayDisplayMode": "What to show",
+	"text.autoconfig.smartlightoverlay.option.overlayDisplayMode.@Tooltip": "Block light, sky light, or both as two shrunk lines, S above B.",
+
+	"text.autoconfig.smartlightoverlay.option.overlayBothModeLabels": "Label the two lines (S/B)",
+	"text.autoconfig.smartlightoverlay.option.overlayBothModeLabels.@Tooltip": "Prefix BOTH mode's two lines/quads with S and B so they're told apart.",
+
 	"text.autoconfig.smartlightoverlay.option.showLightHudLine": "Light line - show on screen",
-	"text.autoconfig.smartlightoverlay.option.showLightHudLine.@Tooltip": "Master switch for the on-screen 'Light: x' line. The four options below need it on.",
+	"text.autoconfig.smartlightoverlay.option.showLightHudLine.@Tooltip": "Master switch for the on-screen 'Light: x' line. The options below need it on.",
+
+	"text.autoconfig.smartlightoverlay.option.lightHudMode": "Light line - what to show",
+	"text.autoconfig.smartlightoverlay.option.lightHudMode.@Tooltip": "Block light, sky light, or both as 'S8|B13'.",
 
 	"text.autoconfig.smartlightoverlay.option.lightHudAnchor": "Light line - screen corner",
 	"text.autoconfig.smartlightoverlay.option.lightHudAnchor.@Tooltip": "Which part of the screen the light line is anchored to.",

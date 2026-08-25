@@ -116,6 +116,12 @@ public class LightOverlayHud {
 	private static final int CROP_SURVIVE_LIGHT = 8;
 	private static final int CROP_GROW_LIGHT = 9;
 
+	// Shrink applied to both lines' scale in LightDisplayMode.BOTH (sky on one line, block on the
+	// other), on top of the normal candidateScale - a first-pass guess, like the other size
+	// constants in this file; retune via config.textScale if it reads too small/large in practice.
+	private static final float TWO_LINE_SCALE = 0.62f;
+	private static final float ATLAS_TWO_LINE_SCALE = 0.62f;
+
 	// Front-face normal for unrotated glyph text is local -Z (decompile-verified: BakedSheetGlyph
 	// winds TL->BL->BR->TR in local x-right/y-down space). Rotating +90 degrees around local X
 	// (Axis.XP) carries that normal to world +Y (straight up) - visible to a player standing
@@ -178,6 +184,15 @@ public class LightOverlayHud {
 	// same caveat as the other experimental mode.
 	private static final Identifier NUMBERS_TEXTURE =
 			Identifier.fromNamespaceAndPath("smartlightoverlay", "textures/misc/light_level_numbers.png");
+	// Pre-rendered "S0".."S15"/"B0".."B15" variants of NUMBERS_TEXTURE, same 4x4-grid/white-on-
+	// transparent convention - used for LightDisplayMode.BOTH's two lines when
+	// overlayBothModeLabels is on, since this pipeline has no way to compose an arbitrary letter
+	// onto a plain digit glyph at draw time (no text renderer involved at all - see the field
+	// comment above NUMBERS_TEXTURE for why).
+	private static final Identifier SKY_NUMBERS_TEXTURE =
+			Identifier.fromNamespaceAndPath("smartlightoverlay", "textures/misc/light_level_numbers_sky.png");
+	private static final Identifier BLOCK_NUMBERS_TEXTURE =
+			Identifier.fromNamespaceAndPath("smartlightoverlay", "textures/misc/light_level_numbers_block.png");
 	private static final Identifier DOT_TEXTURE =
 			Identifier.fromNamespaceAndPath("smartlightoverlay", "textures/misc/light_level_dot.png");
 	private static final Identifier SOLID_TEXTURE =
@@ -472,10 +487,10 @@ public class LightOverlayHud {
 	// One marker ready to draw, shared by every render path (STABLE/EXPERIMENTAL_FOG_FREE's text
 	// submission and EXPERIMENTAL_TEXTURE_ATLAS's manual quads) and by both overlays (mob-spawn and
 	// crop-growth) - built once per frame in buildMarkers() so the three drawing paths don't each
-	// re-implement candidate filtering/coloring. displayValue doubles as the glyph label (dot mode
-	// ignores it) and the atlas texture's UV lookup - both overlays show a real light-level number,
-	// just measured differently (block light for spawns, raw combined brightness for crop growth).
-	private record Marker(BlockPos pos, int displayValue, int color) {
+	// re-implement candidate filtering/coloring. Both light values are always computed regardless of
+	// config.overlayDisplayMode/showDotsInsteadOfNumbers - cheap (two light-layer lookups), and lets
+	// every render path decide what to actually show without re-querying the light engine.
+	private record Marker(BlockPos pos, int skyLight, int blockLight, int color) {
 	}
 
 	// color already includes the 0xFF alpha byte and, if applicable, brightening - callers can use
@@ -501,14 +516,17 @@ public class LightOverlayHud {
 			if (config.brightText) {
 				rgb = brighten(rgb);
 			}
-			markers.add(new Marker(pos, blockLight, 0xFF000000 | rgb));
+			int skyLight = level.getBrightness(LightLayer.SKY, pos);
+			markers.add(new Marker(pos, skyLight, blockLight, 0xFF000000 | rgb));
 		}
 		if (config.showCropGrowthOverlay) {
 			for (BlockPos pos : cachedCropCandidates) {
-				// getRawBrightness(pos, 0) is deliberately the same "combined, sky-darkening forced
-				// off" quantity vanilla's own light checks use (see CROP_SURVIVE_LIGHT/
-				// CROP_GROW_LIGHT) - not the block-light-only value the spawn overlay above uses.
-				int growthLight = level.getRawBrightness(pos, 0);
+				int skyLight = level.getBrightness(LightLayer.SKY, pos);
+				int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
+				// The same "combined, sky-darkening forced off" quantity vanilla's own light checks
+				// use (see CROP_SURVIVE_LIGHT/CROP_GROW_LIGHT) - equivalent to getRawBrightness(pos,
+				// 0), which is exactly max(blockLight, skyLight) with no subtraction applied.
+				int growthLight = Math.max(skyLight, blockLight);
 				int rgb;
 				if (growthLight >= CROP_GROW_LIGHT) {
 					rgb = COLOR_GREEN; // plantable and actively grows
@@ -520,7 +538,7 @@ public class LightOverlayHud {
 				if (config.brightText) {
 					rgb = brighten(rgb);
 				}
-				markers.add(new Marker(pos, growthLight, 0xFF000000 | rgb));
+				markers.add(new Marker(pos, skyLight, blockLight, 0xFF000000 | rgb));
 			}
 		}
 		return markers;
@@ -568,6 +586,7 @@ public class LightOverlayHud {
 				&& !isShaderPackActive();
 		float orientation = orientationDegrees(config, client);
 		boolean dot = config.showDotsInsteadOfNumbers;
+		boolean bothMode = !dot && config.overlayDisplayMode == SmartLightOverlayConfig.LightDisplayMode.BOTH;
 
 		for (Marker marker : markers) {
 			int color = marker.color();
@@ -578,25 +597,12 @@ public class LightOverlayHud {
 			double worldY = marker.pos().getY() + 0.02;
 			double worldZ = marker.pos().getZ() + 0.5;
 
-			String label = dot ? DOT_GLYPH : String.valueOf(marker.displayValue());
-			Component text = Component.literal(label)
-					.withStyle(Style.EMPTY.withColor(TextColor.fromRgb(color)));
-			FormattedCharSequence visualText = text.getVisualOrderText();
-
 			// "Bright" mode adds a solid black outline and a semi-opaque background box
 			// (MiniHud-style) for contrast against busy terrain, plus a drop shadow - purely
 			// cosmetic, no effect on which candidates are shown.
 			int outlineColor = config.brightText ? 0xFF000000 : 0;
 			int backgroundColor = config.brightText ? 0x90000000 : 0;
 			boolean dropShadow = config.brightText;
-			float candidateScale = dot ? scale * DOT_SCALE_BOOST : scale;
-
-			// Center on both axes: x by glyph width (as before); y by half the line height, since
-			// submitText's local y=0 anchors the text's *top* edge at the translated origin rather
-			// than centering it - left uncorrected before, which is what made numbers render
-			// noticeably off-center on their block.
-			float x = -font.width(visualText) / 2f;
-			float y = -font.lineHeight / 2f;
 
 			poseStack.pushPose();
 			poseStack.translate(worldX - cameraPos.x, worldY - cameraPos.y, worldZ - cameraPos.z);
@@ -606,23 +612,65 @@ public class LightOverlayHud {
 				poseStack.mulPose(Axis.YP.rotationDegrees(orientation));
 			}
 			poseStack.mulPose(Axis.XP.rotationDegrees(ROTATION_DEGREES));
-			poseStack.scale(candidateScale, candidateScale, candidateScale);
-			if (useFogFreePipeline) {
-				submitFogFreeText(submitNodeCollector, poseStack, font, x, y, visualText, dropShadow,
-						LightCoordsUtil.FULL_BRIGHT, color, backgroundColor, outlineColor);
+
+			if (dot) {
+				float dotScale = scale * DOT_SCALE_BOOST;
+				poseStack.scale(dotScale, dotScale, dotScale);
+				submitMarkerLine(submitNodeCollector, poseStack, font, DOT_GLYPH, color, outlineColor,
+						backgroundColor, dropShadow, useFogFreePipeline, 0f);
+			} else if (bothMode) {
+				float lineScale = scale * TWO_LINE_SCALE;
+				poseStack.scale(lineScale, lineScale, lineScale);
+				// Two full lines, one line-height apart and centered as a pair - sky on top (matches
+				// the light line's "S...|B..." reading order), block below.
+				float halfGap = font.lineHeight / 2f;
+				String skyLabel = (config.overlayBothModeLabels ? "S" : "") + marker.skyLight();
+				String blockLabel = (config.overlayBothModeLabels ? "B" : "") + marker.blockLight();
+				submitMarkerLine(submitNodeCollector, poseStack, font, skyLabel, color,
+						outlineColor, backgroundColor, dropShadow, useFogFreePipeline, -halfGap);
+				submitMarkerLine(submitNodeCollector, poseStack, font, blockLabel, color,
+						outlineColor, backgroundColor, dropShadow, useFogFreePipeline, halfGap);
 			} else {
-				// NORMAL, not POLYGON_OFFSET - the latter nudges the text's effective depth closer to
-				// the camera to avoid z-fighting against whatever it's drawn flush against (e.g. a
-				// sign's own background). We already avoid z-fighting with our own floor manually via
-				// the +0.02 world Y offset above, so that depth-cheat was redundant - and in the
-				// Nether's dense multi-level lattice architecture, stacking both nudges together is a
-				// plausible cause of a reported angle-dependent brightness artifact (two overlapping
-				// dots on different Y-levels blending together from some viewing angles) - unverified,
-				// but removing the redundant nudge is a safe, well-justified simplification regardless.
-				submitNodeCollector.submitText(poseStack, x, y, visualText, dropShadow, Font.DisplayMode.NORMAL,
-						LightCoordsUtil.FULL_BRIGHT, color, backgroundColor, outlineColor);
+				poseStack.scale(scale, scale, scale);
+				int value = config.overlayDisplayMode == SmartLightOverlayConfig.LightDisplayMode.SKY
+						? marker.skyLight()
+						: marker.blockLight();
+				submitMarkerLine(submitNodeCollector, poseStack, font, String.valueOf(value), color,
+						outlineColor, backgroundColor, dropShadow, useFogFreePipeline, 0f);
 			}
 			poseStack.popPose();
+		}
+	}
+
+	// One line of marker text, in the already-scaled/rotated local space set up by the caller.
+	// yCenter offsets the line's vertical center from the origin, in local (pre-scale) font pixels -
+	// used to stack two lines in LightDisplayMode.BOTH; 0 for every single-line case.
+	private void submitMarkerLine(SubmitNodeCollector submitNodeCollector, PoseStack poseStack, Font font,
+			String label, int color, int outlineColor, int backgroundColor, boolean dropShadow,
+			boolean useFogFreePipeline, float yCenter) {
+		Component text = Component.literal(label).withStyle(Style.EMPTY.withColor(TextColor.fromRgb(color)));
+		FormattedCharSequence visualText = text.getVisualOrderText();
+
+		// Center on both axes: x by glyph width; y by half the line height (plus yCenter), since
+		// submitText's local y=0 anchors the text's *top* edge at the translated origin rather than
+		// centering it.
+		float x = -font.width(visualText) / 2f;
+		float y = yCenter - font.lineHeight / 2f;
+
+		if (useFogFreePipeline) {
+			submitFogFreeText(submitNodeCollector, poseStack, font, x, y, visualText, dropShadow,
+					LightCoordsUtil.FULL_BRIGHT, color, backgroundColor, outlineColor);
+		} else {
+			// NORMAL, not POLYGON_OFFSET - the latter nudges the text's effective depth closer to the
+			// camera to avoid z-fighting against whatever it's drawn flush against (e.g. a sign's own
+			// background). We already avoid z-fighting with our own floor manually via the +0.02 world
+			// Y offset the caller applies, so that depth-cheat was redundant - and in the Nether's
+			// dense multi-level lattice architecture, stacking both nudges together is a plausible
+			// cause of a reported angle-dependent brightness artifact (two overlapping dots on
+			// different Y-levels blending together from some viewing angles) - unverified, but
+			// removing the redundant nudge is a safe, well-justified simplification regardless.
+			submitNodeCollector.submitText(poseStack, x, y, visualText, dropShadow, Font.DisplayMode.NORMAL,
+					LightCoordsUtil.FULL_BRIGHT, color, backgroundColor, outlineColor);
 		}
 	}
 
@@ -777,51 +825,109 @@ public class LightOverlayHud {
 
 		boolean dot = config.showDotsInsteadOfNumbers;
 		boolean bright = config.brightText;
+		boolean bothMode = !dot && config.overlayDisplayMode == SmartLightOverlayConfig.LightDisplayMode.BOTH;
 
 		float half = (dot ? ATLAS_DOT_HALF_SIZE : ATLAS_QUAD_HALF_SIZE) * config.textScale;
+		// BOTH mode shrinks each of the two quads, same idea as TWO_LINE_SCALE for the text modes -
+		// this is what every size/position below is computed from instead of half directly.
+		float itemHalf = bothMode ? half * ATLAS_TWO_LINE_SCALE : half;
 		float orientation = (float) Math.toRadians(orientationDegrees(config, client));
 		float cos = (float) Math.cos(orientation);
 		float sin = (float) Math.sin(orientation);
 
-		// Background box first (drawn behind/below the glyphs, same +bright-mode purpose as the
-		// other two modes' outline+background), then the glyphs on top - two separate draw calls
-		// since they use different textures.
-		if (bright) {
-			AbstractTexture backgroundTexture = client.getTextureManager().getTexture(SOLID_TEXTURE);
-			AtlasBuffer atlasBuffer = newAtlasBuilder(markers.size());
-			float backgroundHalf = half * ATLAS_BACKGROUND_SCALE;
-			for (Marker marker : markers) {
-				float x = (float) (marker.pos().getX() + 0.5 - cameraPos.x);
-				float y = (float) (marker.pos().getY() + 0.02 - cameraPos.y);
-				float z = (float) (marker.pos().getZ() + 0.5 - cameraPos.z);
-				addFlatQuad(atlasBuffer.builder(), x, y - 0.001f, z, backgroundHalf, 0f, 0f, 1f, 1f, 0x90000000, cos, sin);
-			}
-			drawAtlasBuffer(device, "smartlightoverlay:light_level/background", atlasBuffer, backgroundTexture, modelViewMatrix);
-		}
-
-		Identifier glyphTextureId = dot ? DOT_TEXTURE : NUMBERS_TEXTURE;
-		AbstractTexture glyphTexture = client.getTextureManager().getTexture(glyphTextureId);
-		AtlasBuffer atlasBuffer = newAtlasBuilder(markers.size());
+		List<AtlasItem> items = new ArrayList<>(bothMode ? markers.size() * 2 : markers.size());
 		for (Marker marker : markers) {
 			float x = (float) (marker.pos().getX() + 0.5 - cameraPos.x);
 			float y = (float) (marker.pos().getY() + 0.02 - cameraPos.y);
 			float z = (float) (marker.pos().getZ() + 0.5 - cameraPos.z);
-			float u0 = 0f;
-			float v0 = 0f;
-			float u1 = 1f;
-			float v1 = 1f;
-			if (!dot) {
-				int level16 = Math.min(marker.displayValue(), 15);
+			if (bothMode) {
+				// Offset each quad's center along the same local "reading" axis addRotatedVertex
+				// offsets glyph corners along (dx=0, dz=±itemHalf), rotated by the shared cos/sin so
+				// the two stacked quads turn together with numberOrientation. Touching edge-to-edge
+				// (separation = 2*itemHalf), sky "above" (matches the v0/glyph-top = -Z convention).
+				float offsetX = itemHalf * sin;
+				float offsetZ = itemHalf * cos;
+				items.add(new AtlasItem(x - offsetX, y, z - offsetZ, marker.skyLight(), marker.color()));
+				items.add(new AtlasItem(x + offsetX, y, z + offsetZ, marker.blockLight(), marker.color()));
+			} else if (dot) {
+				items.add(new AtlasItem(x, y, z, 0, marker.color()));
+			} else {
+				int value = config.overlayDisplayMode == SmartLightOverlayConfig.LightDisplayMode.SKY
+						? marker.skyLight()
+						: marker.blockLight();
+				items.add(new AtlasItem(x, y, z, value, marker.color()));
+			}
+		}
+
+		// Background box first (drawn behind/below the glyphs, same +bright-mode purpose as the
+		// other two modes' outline+background), then the glyphs on top - two separate draw calls
+		// since they use different textures. One background box per item, so BOTH mode gets its own
+		// backdrop per line rather than one box spanning both.
+		if (bright) {
+			AbstractTexture backgroundTexture = client.getTextureManager().getTexture(SOLID_TEXTURE);
+			AtlasBuffer atlasBuffer = newAtlasBuilder(items.size());
+			float backgroundHalf = itemHalf * ATLAS_BACKGROUND_SCALE;
+			for (AtlasItem item : items) {
+				addFlatQuad(atlasBuffer.builder(), item.x(), item.y() - 0.001f, item.z(), backgroundHalf,
+						0f, 0f, 1f, 1f, 0x90000000, cos, sin);
+			}
+			drawAtlasBuffer(device, "smartlightoverlay:light_level/background", atlasBuffer, backgroundTexture, modelViewMatrix);
+		}
+
+		if (bothMode && config.overlayBothModeLabels) {
+			// Split into two draw calls, one per texture (SKY_NUMBERS_TEXTURE/BLOCK_NUMBERS_TEXTURE
+			// have their own pre-rendered "S"/"B" prefix baked in - see the field comment on
+			// SKY_NUMBERS_TEXTURE). items alternates sky/block/sky/block... since the loop above
+			// always adds them in that order for bothMode, so index parity tells them apart without
+			// needing a field on AtlasItem for it.
+			AbstractTexture skyTexture = client.getTextureManager().getTexture(SKY_NUMBERS_TEXTURE);
+			AbstractTexture blockTexture = client.getTextureManager().getTexture(BLOCK_NUMBERS_TEXTURE);
+			AtlasBuffer skyBuffer = newAtlasBuilder(items.size() / 2);
+			AtlasBuffer blockBuffer = newAtlasBuilder(items.size() / 2);
+			for (int i = 0; i < items.size(); i++) {
+				AtlasItem item = items.get(i);
+				int level16 = Math.min(item.value(), 15);
 				int col = level16 & 3;
 				int row = level16 >> 2;
-				u0 = col * ATLAS_CELL;
-				v0 = row * ATLAS_CELL;
-				u1 = u0 + ATLAS_CELL;
-				v1 = v0 + ATLAS_CELL;
+				float u0 = col * ATLAS_CELL;
+				float v0 = row * ATLAS_CELL;
+				float u1 = u0 + ATLAS_CELL;
+				float v1 = v0 + ATLAS_CELL;
+				BufferBuilder target = (i % 2 == 0) ? skyBuffer.builder() : blockBuffer.builder();
+				addFlatQuad(target, item.x(), item.y(), item.z(), itemHalf, u0, v0, u1, v1, item.color(), cos, sin);
 			}
-			addFlatQuad(atlasBuffer.builder(), x, y, z, half, u0, v0, u1, v1, marker.color(), cos, sin);
+			drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs_sky", skyBuffer, skyTexture, modelViewMatrix);
+			drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs_block", blockBuffer, blockTexture, modelViewMatrix);
+		} else {
+			Identifier glyphTextureId = dot ? DOT_TEXTURE : NUMBERS_TEXTURE;
+			AbstractTexture glyphTexture = client.getTextureManager().getTexture(glyphTextureId);
+			AtlasBuffer atlasBuffer = newAtlasBuilder(items.size());
+			for (AtlasItem item : items) {
+				float u0 = 0f;
+				float v0 = 0f;
+				float u1 = 1f;
+				float v1 = 1f;
+				if (!dot) {
+					// BOTH mode with labels off draws plain, identical digits on both lines - the
+					// two are told apart by position (top/bottom) only.
+					int level16 = Math.min(item.value(), 15);
+					int col = level16 & 3;
+					int row = level16 >> 2;
+					u0 = col * ATLAS_CELL;
+					v0 = row * ATLAS_CELL;
+					u1 = u0 + ATLAS_CELL;
+					v1 = v0 + ATLAS_CELL;
+				}
+				addFlatQuad(atlasBuffer.builder(), item.x(), item.y(), item.z(), itemHalf, u0, v0, u1, v1, item.color(), cos, sin);
+			}
+			drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs", atlasBuffer, glyphTexture, modelViewMatrix);
 		}
-		drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs", atlasBuffer, glyphTexture, modelViewMatrix);
+	}
+
+	// One quad ready to draw in EXPERIMENTAL_TEXTURE_ATLAS mode, in camera-relative world
+	// coordinates - flattened from Marker (1 item per marker normally, 2 in BOTH mode) so the
+	// background and glyph passes below iterate the same list without re-deriving positions twice.
+	private record AtlasItem(float x, float y, float z, int value, int color) {
 	}
 
 	// Pairs a BufferBuilder with the ByteBufferBuilder backing it. ByteBufferBuilder is a separate

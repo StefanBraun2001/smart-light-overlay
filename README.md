@@ -5,7 +5,7 @@ and draws a colored, floating light-level number (or dot) flat on top of
 each one - a Light Level Overlay Reloaded / Lighty / MiniHud-style overlay,
 with dimension-aware coloring and a few extra options.
 
-Current build: **A0.2.6** (alpha), **MC 26.2 only**. Grab a built jar from the
+Current build: **A0.2.7** (alpha), **MC 26.2 only**. Grab a built jar from the
 [Releases](../../releases) page, or build from source with `./gradlew build`
 inside `26.2/`. See [docs/GUIDE.md](docs/GUIDE.md) for a full walkthrough of
 every option.
@@ -56,13 +56,19 @@ Needs Fabric Loader + **Fabric API**. Also install **Cloth Config API**
   quarter turns, so they only flip when you cross a diagonal, or rotating
   smoothly with you. Dots are square, so this doesn't affect them.
 - **On-screen light readout** (optional, off by default): a small
-  configurable `Light: x` line showing the block light at the block you're
-  standing in - the same block vanilla's F3 light line reports on - colored
-  by the same severity tiers as the overlay. Anchor it to any screen corner
-  or edge with your own offset, scale, and optional background plate. Mainly
-  useful for **water**: the overlay never draws there (water has no spawnable
+  configurable `Light: x` line showing the light at the block you're standing
+  in - the same block vanilla's F3 light line reports on - colored by the
+  same severity tiers as the overlay. Anchor it to any screen corner or edge
+  with your own offset, scale, and optional background plate. Mainly useful
+  for **water**: the overlay never draws there (water has no spawnable
   floor), but Drowned spawn in it under exactly the same light rules as land
   mobs, so swim in and read the line.
+- **Sky/block/both display**: both the world overlay's numbers and the
+  on-screen light line default to showing block light, but can be switched
+  to sky light instead, or both at once (`S8|B13` on the line, two shrunk
+  stacked lines on the ground markers) - useful since sky light alone often
+  reads a flat 15 outdoors, day or night, masking whatever block light is
+  actually doing.
 - **Crop growth overlay** (optional, off by default): marks every farmland
   block in range **green** (grows), **orange** (survives but never grows),
   or **red** (too dark to survive) - vanilla actually gates those with two

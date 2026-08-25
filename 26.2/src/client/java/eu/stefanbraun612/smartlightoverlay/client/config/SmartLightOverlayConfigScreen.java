@@ -7,6 +7,7 @@ import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
 import me.shedaniel.clothconfig2.api.Requirement;
 import me.shedaniel.clothconfig2.gui.entries.BooleanListEntry;
+import me.shedaniel.clothconfig2.gui.entries.EnumListEntry;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -196,6 +197,27 @@ public class SmartLightOverlayConfigScreen {
 				.setSaveConsumer(v -> config.renderPipelineMode = v)
 				.build());
 
+		// No effect in dot mode - a dot has no number to show sky/block/both on.
+		EnumListEntry<SmartLightOverlayConfig.LightDisplayMode> overlayDisplayMode = entryBuilder
+				.startEnumSelector(option("overlayDisplayMode"), SmartLightOverlayConfig.LightDisplayMode.class, config.overlayDisplayMode)
+				.setDefaultValue(defaults.overlayDisplayMode)
+				.setTooltip(tooltip("overlayDisplayMode"))
+				.setSaveConsumer(v -> config.overlayDisplayMode = v)
+				.setDisplayRequirement(Requirement.isFalse(showDotsInsteadOfNumbers))
+				.build();
+		appearance.addEntry(overlayDisplayMode);
+
+		// Only meaningful once overlayDisplayMode is actually BOTH (and dots are off).
+		appearance.addEntry(entryBuilder
+				.startBooleanToggle(option("overlayBothModeLabels"), config.overlayBothModeLabels)
+				.setDefaultValue(defaults.overlayBothModeLabels)
+				.setTooltip(tooltip("overlayBothModeLabels"))
+				.setSaveConsumer(v -> config.overlayBothModeLabels = v)
+				.setDisplayRequirement(Requirement.all(
+						Requirement.isFalse(showDotsInsteadOfNumbers),
+						Requirement.isValue(overlayDisplayMode, SmartLightOverlayConfig.LightDisplayMode.BOTH)))
+				.build());
+
 		// --- Light line tab ---
 
 		ConfigCategory lightLine = builder.getOrCreateCategory(category("lightline"));
@@ -207,6 +229,14 @@ public class SmartLightOverlayConfigScreen {
 				.setSaveConsumer(v -> config.showLightHudLine = v)
 				.build();
 		lightLine.addEntry(showLightHudLine);
+
+		lightLine.addEntry(entryBuilder
+				.startEnumSelector(option("lightHudMode"), SmartLightOverlayConfig.LightDisplayMode.class, config.lightHudMode)
+				.setDefaultValue(defaults.lightHudMode)
+				.setTooltip(tooltip("lightHudMode"))
+				.setSaveConsumer(v -> config.lightHudMode = v)
+				.setDisplayRequirement(Requirement.isTrue(showLightHudLine))
+				.build());
 
 		lightLine.addEntry(entryBuilder
 				.startEnumSelector(option("lightHudAnchor"), SmartLightOverlayConfig.HudAnchor.class, config.lightHudAnchor)

@@ -60,6 +60,18 @@ public class SmartLightOverlayConfig implements ConfigData {
 
 	// --- Appearance ---
 
+	// Shared by the world overlay (overlayDisplayMode, below) and the on-screen light line
+	// (lightHudMode, in the Light line section) - which raw light quantity to show as a number.
+	// BLOCK/SKY show one plain number; BOTH shows both, prefixed to tell them apart (the light
+	// line as "S8|B13" on one line, the world overlay as two stacked lines "S8"/"B13"). Doesn't
+	// affect coloring - severity/crop-growth thresholds always use their own correct quantities
+	// regardless of what's displayed.
+	public enum LightDisplayMode {
+		BLOCK,
+		SKY,
+		BOTH
+	}
+
 	// Multiplier on top of the renderer's base world-space text size. 1.0 = the mod's
 	// default size; smaller/larger values shrink/grow the numbers rendered on the ground.
 	public float textScale = 1.0f;
@@ -67,6 +79,17 @@ public class SmartLightOverlayConfig implements ConfigData {
 	public boolean showDotsInsteadOfNumbers = false;
 
 	public boolean brightText = false;
+
+	// Default BLOCK reproduces the original single-number display exactly. No effect in dot mode.
+	public LightDisplayMode overlayDisplayMode = LightDisplayMode.BLOCK;
+
+	// Only meaningful when overlayDisplayMode is BOTH. On (default) prefixes each line/quad with S
+	// or B, same as the light line's "S8|B13". In STABLE/EXPERIMENTAL_FOG_FREE this is just a text
+	// prefix; EXPERIMENTAL_TEXTURE_ATLAS instead swaps to two dedicated pre-rendered texture atlases
+	// (light_level_numbers_sky.png/_block.png) since that pipeline can't compose arbitrary letters
+	// with its digit-only glyph atlas - off falls back to two identical, unlabeled plain-digit
+	// quads there.
+	public boolean overlayBothModeLabels = true;
 
 	// Which way the numbers read on the ground. The four fixed values are named for the direction
 	// you'd be facing when a number looks upright; FOLLOW_PLAYER_* instead re-orient them as you
@@ -102,6 +125,9 @@ public class SmartLightOverlayConfig implements ConfigData {
 	// element, and the world overlay already covers every case except the ones it structurally
 	// can't (water, most obviously, where nothing is ever drawn but Drowned still spawn).
 	public boolean showLightHudLine = false;
+
+	// Default BLOCK reproduces the original "Light: x" line exactly. See LightDisplayMode above.
+	public LightDisplayMode lightHudMode = LightDisplayMode.BLOCK;
 
 	// Anchor + inward offset rather than raw screen coordinates, so the line stays where you put
 	// it across window resizes and GUI-scale changes.
