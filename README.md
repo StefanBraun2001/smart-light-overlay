@@ -5,7 +5,7 @@ and draws a colored, floating light-level number (or dot) flat on top of
 each one - a Light Level Overlay Reloaded / Lighty / MiniHud-style overlay,
 with dimension-aware coloring and a few extra options.
 
-Current build: **A0.2.5** (alpha), **MC 26.2 only**. Grab a built jar from the
+Current build: **A0.2.6** (alpha), **MC 26.2 only**. Grab a built jar from the
 [Releases](../../releases) page, or build from source with `./gradlew build`
 inside `26.2/`. See [docs/GUIDE.md](docs/GUIDE.md) for a full walkthrough of
 every option.
@@ -38,6 +38,9 @@ Needs Fabric Loader + **Fabric API**. Also install **Cloth Config API**
   independently configurable per dimension category (e.g. hide safe spots
   in the Overworld but show everything in the Nether, where nothing is ever
   truly safe).
+- **Custom thresholds** (optional, off by default): replace the vanilla-
+  accurate tiers above with your own block-light cutoffs, set separately for
+  Overworld/End and Nether - e.g. "anything light level 8 or below is red".
 - **Per-dimension enable switches**: separate on/off for Overworld/End vs.
   Nether, so you can leave one on and the other off.
 - **Auto-toggle via held light source**: optionally show the overlay only
@@ -60,6 +63,11 @@ Needs Fabric Loader + **Fabric API**. Also install **Cloth Config API**
   useful for **water**: the overlay never draws there (water has no spawnable
   floor), but Drowned spawn in it under exactly the same light rules as land
   mobs, so swim in and read the line.
+- **Crop growth overlay** (optional, off by default): marks every farmland
+  block in range **green** (grows), **orange** (survives but never grows),
+  or **red** (too dark to survive) - vanilla actually gates those with two
+  different thresholds (≥9 vs ≥8), measured at the crop's own position,
+  sky-darkening forced off so it stays accurate at night too.
 - **Bright mode**: lightens the colors toward white and adds an outline,
   drop shadow, and background box for much stronger contrast against busy
   terrain (MiniHud-style).

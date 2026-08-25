@@ -71,7 +71,7 @@ public class LightLevelHudLine implements HudElement {
 
 		int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
 		boolean nether = level.dimension() == Level.NETHER;
-		LightOverlayHud.Severity severity = LightOverlayHud.severityFor(level, pos, blockLight, nether);
+		LightOverlayHud.Severity severity = LightOverlayHud.severityFor(level, pos, blockLight, nether, config);
 		int color = 0xFF000000 | LightOverlayHud.colorFor(severity, nether);
 
 		Font font = client.font;

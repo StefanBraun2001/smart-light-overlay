@@ -102,6 +102,58 @@ public class SmartLightOverlayConfigScreen {
 				.setSaveConsumer(v -> config.scanIntervalTicks = v)
 				.build());
 
+		// --- Thresholds tab ---
+
+		ConfigCategory thresholds = builder.getOrCreateCategory(category("thresholds"));
+
+		BooleanListEntry useCustomThresholds = entryBuilder
+				.startBooleanToggle(option("useCustomThresholds"), config.useCustomThresholds)
+				.setDefaultValue(defaults.useCustomThresholds)
+				.setTooltip(tooltip("useCustomThresholds"))
+				.setSaveConsumer(v -> config.useCustomThresholds = v)
+				.build();
+		thresholds.addEntry(useCustomThresholds);
+
+		thresholds.addEntry(entryBuilder
+				.startIntField(option("oweCustomRedAtOrBelow"), config.oweCustomRedAtOrBelow)
+				.setDefaultValue(defaults.oweCustomRedAtOrBelow)
+				.setTooltip(tooltip("oweCustomRedAtOrBelow"))
+				.setMin(0)
+				.setMax(15)
+				.setSaveConsumer(v -> config.oweCustomRedAtOrBelow = v)
+				.setDisplayRequirement(Requirement.isTrue(useCustomThresholds))
+				.build());
+
+		thresholds.addEntry(entryBuilder
+				.startIntField(option("oweCustomOrangeAtOrBelow"), config.oweCustomOrangeAtOrBelow)
+				.setDefaultValue(defaults.oweCustomOrangeAtOrBelow)
+				.setTooltip(tooltip("oweCustomOrangeAtOrBelow"))
+				.setMin(0)
+				.setMax(15)
+				.setSaveConsumer(v -> config.oweCustomOrangeAtOrBelow = v)
+				.setDisplayRequirement(Requirement.isTrue(useCustomThresholds))
+				.build());
+
+		thresholds.addEntry(entryBuilder
+				.startIntField(option("netherCustomBlueAtOrBelow"), config.netherCustomBlueAtOrBelow)
+				.setDefaultValue(defaults.netherCustomBlueAtOrBelow)
+				.setTooltip(tooltip("netherCustomBlueAtOrBelow"))
+				.setMin(0)
+				.setMax(15)
+				.setSaveConsumer(v -> config.netherCustomBlueAtOrBelow = v)
+				.setDisplayRequirement(Requirement.isTrue(useCustomThresholds))
+				.build());
+
+		thresholds.addEntry(entryBuilder
+				.startIntField(option("netherCustomRedAtOrBelow"), config.netherCustomRedAtOrBelow)
+				.setDefaultValue(defaults.netherCustomRedAtOrBelow)
+				.setTooltip(tooltip("netherCustomRedAtOrBelow"))
+				.setMin(0)
+				.setMax(15)
+				.setSaveConsumer(v -> config.netherCustomRedAtOrBelow = v)
+				.setDisplayRequirement(Requirement.isTrue(useCustomThresholds))
+				.build());
+
 		// --- Appearance tab ---
 
 		ConfigCategory appearance = builder.getOrCreateCategory(category("appearance"));
@@ -198,6 +250,17 @@ public class SmartLightOverlayConfigScreen {
 				.setTooltip(tooltip("lightHudBackground"))
 				.setSaveConsumer(v -> config.lightHudBackground = v)
 				.setDisplayRequirement(Requirement.isTrue(showLightHudLine))
+				.build());
+
+		// --- Crops tab ---
+
+		ConfigCategory crops = builder.getOrCreateCategory(category("crops"));
+
+		crops.addEntry(entryBuilder
+				.startBooleanToggle(option("showCropGrowthOverlay"), config.showCropGrowthOverlay)
+				.setDefaultValue(defaults.showCropGrowthOverlay)
+				.setTooltip(tooltip("showCropGrowthOverlay"))
+				.setSaveConsumer(v -> config.showCropGrowthOverlay = v)
 				.build());
 
 		return builder.build();

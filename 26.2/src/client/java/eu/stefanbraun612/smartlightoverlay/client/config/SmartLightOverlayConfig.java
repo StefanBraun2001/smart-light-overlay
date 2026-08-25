@@ -39,6 +39,25 @@ public class SmartLightOverlayConfig implements ConfigData {
 
 	public int scanIntervalTicks = 10;
 
+	// --- Thresholds ---
+
+	// Off by default: severity is derived from real vanilla spawn rules (see severityFor), which
+	// aren't a plain "block light at or below X" cutoff - the Overworld/End tiers also depend on
+	// sky light. Turning this on switches every dimension to a pure block-light cutoff instead,
+	// trading spawn-accuracy for a simple, fully user-defined light meter.
+	public boolean useCustomThresholds = false;
+
+	// Nether's real severity tiers already are pure block-light cutoffs (7/11 - see severityFor),
+	// so these two default to exactly that: turning the master switch on reproduces the current
+	// Nether coloring unchanged until you actually move the sliders.
+	public int netherCustomBlueAtOrBelow = 7;
+	public int netherCustomRedAtOrBelow = 11;
+
+	// Overworld/End's real tiers aren't reducible to a pure block-light cutoff (see above), so
+	// these can only be a reasonable starting point, not an exact match for the non-custom default.
+	public int oweCustomRedAtOrBelow = 0;
+	public int oweCustomOrangeAtOrBelow = 7;
+
 	// --- Appearance ---
 
 	// Multiplier on top of the renderer's base world-space text size. 1.0 = the mod's
@@ -104,4 +123,14 @@ public class SmartLightOverlayConfig implements ConfigData {
 	public float lightHudScale = 1.0f;
 
 	public boolean lightHudBackground = true;
+
+	// --- Crops ---
+
+	// A second layer drawn alongside the spawn overlay: marks farmland with the light level vanilla
+	// actually checks for crop growth (at the crop's own position, not the block above it or the
+	// farmland itself). Off by default, and only actually shows while the spawn overlay's own
+	// master visibility is also on (per-dimension switches/keybind, or the held-light-source
+	// auto-toggle) - see LightOverlayHud#tick. Uses the same render distance/scan interval/
+	// appearance settings as the spawn overlay above rather than a separate set.
+	public boolean showCropGrowthOverlay = false;
 }

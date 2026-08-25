@@ -49,6 +49,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -102,6 +103,18 @@ public class LightOverlayHud {
 	// outline+background+shadow - a flat saturated color alone didn't read as meaningfully
 	// "brighter" against grass, closer to how MiniHud's high-contrast look actually works.
 	private static final float BRIGHTEN_AMOUNT = 0.45f;
+
+	// Both decompile-verified, both getRawBrightness(pos, 0) at the crop's own position (one above
+	// the farmland) - the "0" subtracted-skylight argument means it's always evaluated as if fully
+	// sky-exposed regardless of time of day, the real reason crops keep growing at night under open
+	// sky, unlike mob spawning which cares about the actual current darkness. Two different
+	// thresholds gate two different things, easy to conflate (an earlier build used only the lower
+	// one, which colored a "survives but never grows" ring green - light level 8 exactly):
+	// CropBlock.hasSufficientLight (>= 8) gates whether the crop can be *placed*/survives at all
+	// (canSurvive - below this it dies), while CropBlock.randomTick's own inline check (>= 9, not a
+	// call to hasSufficientLight) gates whether it actually *grows* on a given tick.
+	private static final int CROP_SURVIVE_LIGHT = 8;
+	private static final int CROP_GROW_LIGHT = 9;
 
 	// Front-face normal for unrotated glyph text is local -Z (decompile-verified: BakedSheetGlyph
 	// winds TL->BL->BR->TR in local x-right/y-down space). Rotating +90 degrees around local X
@@ -248,6 +261,9 @@ public class LightOverlayHud {
 	// mining, since the light engine doesn't update instantly and a scan could catch a transient
 	// mid-propagation reading and hold onto it for up to a full scan interval.
 	private List<BlockPos> cachedCandidates = List.of();
+	// Positions of farmland whose crop-growth light is worth showing - see showCropGrowthOverlay.
+	// Gated behind the spawn overlay's own master visibility too - see the comment in tick().
+	private List<BlockPos> cachedCropCandidates = List.of();
 	private BlockPos lastScanPos = null;
 	private int ticksSinceScan = 0;
 
@@ -260,17 +276,32 @@ public class LightOverlayHud {
 		ClientLevel level = client.level;
 		if (player == null || level == null) {
 			cachedCandidates = List.of();
+			cachedCropCandidates = List.of();
 			lastScanPos = null;
 			return;
 		}
 
 		SmartLightOverlayConfig config = SmartLightOverlayClient.config();
 		boolean nether = level.dimension() == Level.NETHER;
-		boolean visible = config.autoToggleViaHeldLightSource
+		boolean mobOverlayVisible = config.autoToggleViaHeldLightSource
 				? isHoldingLightSourceEitherHand(player)
 				: (nether ? config.overlayEnabledNether : config.overlayEnabledOverworldEnd);
-		if (!visible) {
+		// Gated behind the same master visibility as the spawn overlay (per-dimension switches/
+		// keybind, or the held-light-source auto-toggle) rather than being fully independent - the
+		// two draw in the same world-space layer, so a single "is the overlay on" master matches
+		// user expectations better than a second, separately-always-on toggle would.
+		boolean cropOverlayVisible = config.showCropGrowthOverlay && mobOverlayVisible;
+
+		// Clear whichever side is off immediately (cheap - just a list reference), independent of
+		// whether a scan actually runs this tick, so toggling either overlay off is instant rather
+		// than waiting up to a full scan interval to catch up.
+		if (!mobOverlayVisible) {
 			cachedCandidates = List.of();
+		}
+		if (!cropOverlayVisible) {
+			cachedCropCandidates = List.of();
+		}
+		if (!mobOverlayVisible && !cropOverlayVisible) {
 			lastScanPos = null;
 			return;
 		}
@@ -286,7 +317,13 @@ public class LightOverlayHud {
 		if (moved || ticksSinceScan >= config.scanIntervalTicks) {
 			lastScanPos = currentPos;
 			ticksSinceScan = 0;
-			cachedCandidates = scan(level, currentPos, config);
+			ScanResult result = scan(level, currentPos, config, mobOverlayVisible, cropOverlayVisible);
+			if (mobOverlayVisible) {
+				cachedCandidates = result.spawnCandidates();
+			}
+			if (cropOverlayVisible) {
+				cachedCropCandidates = result.cropCandidates();
+			}
 		}
 	}
 
@@ -303,8 +340,15 @@ public class LightOverlayHud {
 		return block.defaultBlockState().getLightEmission() > 0;
 	}
 
-	private List<BlockPos> scan(ClientLevel level, BlockPos center, SmartLightOverlayConfig config) {
-		List<BlockPos> result = new ArrayList<>();
+	// Both candidate lists share one scan pass over the render-distance sphere (same radius/interval
+	// for both overlays - see the field comment on showCropGrowthOverlay) rather than scanning twice.
+	private record ScanResult(List<BlockPos> spawnCandidates, List<BlockPos> cropCandidates) {
+	}
+
+	private ScanResult scan(ClientLevel level, BlockPos center, SmartLightOverlayConfig config,
+			boolean scanSpawns, boolean scanCrops) {
+		List<BlockPos> spawnCandidates = new ArrayList<>();
+		List<BlockPos> cropCandidates = new ArrayList<>();
 		int radius = config.renderDistance;
 		int radiusSq = radius * radius;
 
@@ -320,13 +364,18 @@ public class LightOverlayHud {
 						continue;
 					}
 
-					if (isSpawnEligible(level, pos)) {
-						result.add(pos);
+					if (scanSpawns && isSpawnEligible(level, pos)) {
+						spawnCandidates.add(pos);
+					}
+					if (scanCrops && level.getBlockState(pos).is(Blocks.FARMLAND)) {
+						// The crop's own position (one above the farmland), matching exactly where
+						// vanilla's CropBlock.hasSufficientLight checks - see CROP_MIN_LIGHT.
+						cropCandidates.add(pos.above());
 					}
 				}
 			}
 		}
-		return result;
+		return new ScanResult(spawnCandidates, cropCandidates);
 	}
 
 	// Structural eligibility only (floor sturdiness/type + clearance) - this is the expensive,
@@ -355,7 +404,24 @@ public class LightOverlayHud {
 
 	// Light level/severity, re-derived fresh every render frame instead of cached at scan time -
 	// see the comment above render() for why this split exists.
-	static Severity severityFor(ClientLevel level, BlockPos pos, int blockLight, boolean nether) {
+	static Severity severityFor(ClientLevel level, BlockPos pos, int blockLight, boolean nether,
+			SmartLightOverlayConfig config) {
+		if (config.useCustomThresholds) {
+			// A plain block-light cutoff, the same shape Nether's real tiers already have - see the
+			// field comments on the four threshold configs for why Overworld/End can only
+			// approximate its real (sky-light-dependent) tiers this way, and why that's fine: this
+			// mode is an intentional trade of spawn-accuracy for a simple, fully user-defined meter,
+			// applied uniformly (including to the End, which otherwise collapses the MEDIUM tier).
+			int severeAtOrBelow = nether ? config.netherCustomBlueAtOrBelow : config.oweCustomRedAtOrBelow;
+			int mediumAtOrBelow = nether ? config.netherCustomRedAtOrBelow : config.oweCustomOrangeAtOrBelow;
+			if (blockLight <= severeAtOrBelow) {
+				return Severity.SEVERE;
+			} else if (blockLight <= mediumAtOrBelow) {
+				return Severity.MEDIUM;
+			} else {
+				return Severity.SAFE;
+			}
+		}
 		if (nether) {
 			if (blockLight <= 7) {
 				return Severity.SEVERE;
@@ -403,13 +469,70 @@ public class LightOverlayHud {
 		return !state.is(BlockTags.PREVENT_MOB_SPAWNING_INSIDE);
 	}
 
+	// One marker ready to draw, shared by every render path (STABLE/EXPERIMENTAL_FOG_FREE's text
+	// submission and EXPERIMENTAL_TEXTURE_ATLAS's manual quads) and by both overlays (mob-spawn and
+	// crop-growth) - built once per frame in buildMarkers() so the three drawing paths don't each
+	// re-implement candidate filtering/coloring. displayValue doubles as the glyph label (dot mode
+	// ignores it) and the atlas texture's UV lookup - both overlays show a real light-level number,
+	// just measured differently (block light for spawns, raw combined brightness for crop growth).
+	private record Marker(BlockPos pos, int displayValue, int color) {
+	}
+
+	// color already includes the 0xFF alpha byte and, if applicable, brightening - callers can use
+	// it directly with no further per-marker processing.
+	private List<Marker> buildMarkers(ClientLevel level, SmartLightOverlayConfig config, boolean nether,
+			SmartLightOverlayConfig.DisplayMode mode) {
+		List<Marker> markers = new ArrayList<>(cachedCandidates.size() + cachedCropCandidates.size());
+		for (BlockPos pos : cachedCandidates) {
+			// Re-fetched live every frame rather than cached at scan time - the light engine takes a
+			// few ticks to settle after a block change (e.g. mining), and caching a value that might
+			// be mid-propagation is what caused a visible flicker to a wrong color that then stuck
+			// around for up to a full scan interval. This is cheap (a couple of light-layer lookups),
+			// unlike the floor/clearance eligibility check, which is why only that part stays on the
+			// slower periodic scan.
+			int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
+			Severity severity = severityFor(level, pos, blockLight, nether, config);
+			if (!isShown(severity, mode)) {
+				continue;
+			}
+			int rgb = colorFor(severity, nether);
+			// A flat saturated fill alone didn't read as "brighter" against grass - lighten toward
+			// white too, on top of the outline/background/shadow the text-based render paths add.
+			if (config.brightText) {
+				rgb = brighten(rgb);
+			}
+			markers.add(new Marker(pos, blockLight, 0xFF000000 | rgb));
+		}
+		if (config.showCropGrowthOverlay) {
+			for (BlockPos pos : cachedCropCandidates) {
+				// getRawBrightness(pos, 0) is deliberately the same "combined, sky-darkening forced
+				// off" quantity vanilla's own light checks use (see CROP_SURVIVE_LIGHT/
+				// CROP_GROW_LIGHT) - not the block-light-only value the spawn overlay above uses.
+				int growthLight = level.getRawBrightness(pos, 0);
+				int rgb;
+				if (growthLight >= CROP_GROW_LIGHT) {
+					rgb = COLOR_GREEN; // plantable and actively grows
+				} else if (growthLight >= CROP_SURVIVE_LIGHT) {
+					rgb = COLOR_ORANGE; // plantable/survives, but never grows at this light level
+				} else {
+					rgb = COLOR_RED; // too dark to even survive being planted here
+				}
+				if (config.brightText) {
+					rgb = brighten(rgb);
+				}
+				markers.add(new Marker(pos, growthLight, 0xFF000000 | rgb));
+			}
+		}
+		return markers;
+	}
+
 	// Registered on LevelRenderEvents.COLLECT_SUBMITS - the STABLE/EXPERIMENTAL_FOG_FREE modes both
 	// genuinely belong here, since they submit geometry into the collector for the renderer to draw
 	// later in the frame. EXPERIMENTAL_TEXTURE_ATLAS is handled by renderTextureAtlasHook instead
 	// (registered on a later event) - see that method's comment for why COLLECT_SUBMITS is the wrong
 	// hook for a manual/immediate GPU draw.
 	public void render(LevelRenderContext context) {
-		if (cachedCandidates.isEmpty()) {
+		if (cachedCandidates.isEmpty() && cachedCropCandidates.isEmpty()) {
 			return;
 		}
 
@@ -427,6 +550,11 @@ public class LightOverlayHud {
 		boolean nether = level.dimension() == Level.NETHER;
 		SmartLightOverlayConfig.DisplayMode mode = nether ? config.preferredModeNether : config.preferredModeOverworldEnd;
 
+		List<Marker> markers = buildMarkers(level, config, nether, mode);
+		if (markers.isEmpty()) {
+			return;
+		}
+
 		CameraRenderState cameraRenderState = context.levelState().cameraRenderState;
 		Vec3 cameraPos = cameraRenderState.pos;
 		PoseStack poseStack = context.poseStack();
@@ -439,39 +567,18 @@ public class LightOverlayHud {
 		boolean useFogFreePipeline = config.renderPipelineMode == SmartLightOverlayConfig.RenderPipelineMode.EXPERIMENTAL_FOG_FREE
 				&& !isShaderPackActive();
 		float orientation = orientationDegrees(config, client);
+		boolean dot = config.showDotsInsteadOfNumbers;
 
-		for (BlockPos pos : cachedCandidates) {
-			// Re-fetched live every frame rather than cached at scan time - the light engine takes
-			// a few ticks to settle after a block change (e.g. mining), and caching a value that
-			// might be mid-propagation is what caused a visible flicker to a wrong color that then
-			// stuck around for up to a full scan interval. This is cheap (a couple of light-layer
-			// lookups), unlike the floor/clearance eligibility check, which is why only that part
-			// stays on the slower periodic scan.
-			int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
-			Severity severity = severityFor(level, pos, blockLight, nether);
-			if (!isShown(severity, mode)) {
-				continue;
-			}
-			// COLOR_* constants are plain 0xRRGGBB with no alpha byte - submitText's raw "color"
-			// argument needs full 0xAARRGGBB (alpha 0x00 makes the glyph fill fully transparent,
-			// which is why earlier builds showed solid dark plates with no visible digits: the
-			// text itself was invisible while some other part of the quad still drew).
-			int rgb = colorFor(severity, nether);
-			// A flat saturated fill alone didn't read as "brighter" against grass - lighten toward
-			// white too, on top of the outline/background/shadow below.
-			if (config.brightText) {
-				rgb = brighten(rgb);
-			}
-			int color = 0xFF000000 | rgb;
+		for (Marker marker : markers) {
+			int color = marker.color();
 			// Sit the number right on the block's top surface (like Lighty/MiniHud), not
 			// floating at the air-block's vertical center - a small offset avoids z-fighting
 			// with the floor block itself.
-			double worldX = pos.getX() + 0.5;
-			double worldY = pos.getY() + 0.02;
-			double worldZ = pos.getZ() + 0.5;
+			double worldX = marker.pos().getX() + 0.5;
+			double worldY = marker.pos().getY() + 0.02;
+			double worldZ = marker.pos().getZ() + 0.5;
 
-			boolean dot = config.showDotsInsteadOfNumbers;
-			String label = dot ? DOT_GLYPH : String.valueOf(blockLight);
+			String label = dot ? DOT_GLYPH : String.valueOf(marker.displayValue());
 			Component text = Component.literal(label)
 					.withStyle(Style.EMPTY.withColor(TextColor.fromRgb(color)));
 			FormattedCharSequence visualText = text.getVisualOrderText();
@@ -630,7 +737,7 @@ public class LightOverlayHud {
 	// been dropped, so the draw goes straight to gameRenderer.mainRenderTarget() - which is the same
 	// object the frame graph imported as "main", now holding the finished image.
 	public void renderTextureAtlasPass(CameraRenderState cameraState, Matrix4fc modelViewMatrix) {
-		if (cachedCandidates.isEmpty()) {
+		if (cachedCandidates.isEmpty() && cachedCropCandidates.isEmpty()) {
 			return;
 		}
 
@@ -651,11 +758,6 @@ public class LightOverlayHud {
 		renderTextureAtlas(client, level, config, mode, nether, cameraState.pos, modelViewMatrix);
 	}
 
-	// One filtered/colored candidate ready to draw, in camera-relative world coordinates - computed
-	// once and shared between the optional background pass and the glyph pass below.
-	private record AtlasCandidate(float x, float y, float z, int blockLight, int color) {
-	}
-
 	// EXPERIMENTAL. See the field comment above TEX_ATLAS_PIPELINE for why this mode exists and how
 	// it differs from the other two. Two draw calls per frame (background box, then glyphs) instead
 	// of one per candidate - a plain BufferBuilder holding every candidate's quad, uploaded and drawn
@@ -668,33 +770,13 @@ public class LightOverlayHud {
 			return;
 		}
 
-		boolean dot = config.showDotsInsteadOfNumbers;
-		boolean bright = config.brightText;
-
-		List<AtlasCandidate> visible = new ArrayList<>();
-		for (BlockPos pos : cachedCandidates) {
-			// Re-fetched live every frame, same reasoning as the other two render paths - see the
-			// comment above render() for why light level/severity is never cached alongside the
-			// (slow-changing) structural eligibility scan.
-			int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
-			Severity severity = severityFor(level, pos, blockLight, nether);
-			if (!isShown(severity, mode)) {
-				continue;
-			}
-			int rgb = colorFor(severity, nether);
-			if (bright) {
-				rgb = brighten(rgb);
-			}
-			visible.add(new AtlasCandidate(
-					(float) (pos.getX() + 0.5 - cameraPos.x),
-					(float) (pos.getY() + 0.02 - cameraPos.y),
-					(float) (pos.getZ() + 0.5 - cameraPos.z),
-					blockLight,
-					0xFF000000 | rgb));
-		}
-		if (visible.isEmpty()) {
+		List<Marker> markers = buildMarkers(level, config, nether, mode);
+		if (markers.isEmpty()) {
 			return;
 		}
+
+		boolean dot = config.showDotsInsteadOfNumbers;
+		boolean bright = config.brightText;
 
 		float half = (dot ? ATLAS_DOT_HALF_SIZE : ATLAS_QUAD_HALF_SIZE) * config.textScale;
 		float orientation = (float) Math.toRadians(orientationDegrees(config, client));
@@ -706,25 +788,30 @@ public class LightOverlayHud {
 		// since they use different textures.
 		if (bright) {
 			AbstractTexture backgroundTexture = client.getTextureManager().getTexture(SOLID_TEXTURE);
-			AtlasBuffer atlasBuffer = newAtlasBuilder(visible.size());
+			AtlasBuffer atlasBuffer = newAtlasBuilder(markers.size());
 			float backgroundHalf = half * ATLAS_BACKGROUND_SCALE;
-			for (AtlasCandidate candidate : visible) {
-				addFlatQuad(atlasBuffer.builder(), candidate.x(), candidate.y() - 0.001f, candidate.z(),
-						backgroundHalf, 0f, 0f, 1f, 1f, 0x90000000, cos, sin);
+			for (Marker marker : markers) {
+				float x = (float) (marker.pos().getX() + 0.5 - cameraPos.x);
+				float y = (float) (marker.pos().getY() + 0.02 - cameraPos.y);
+				float z = (float) (marker.pos().getZ() + 0.5 - cameraPos.z);
+				addFlatQuad(atlasBuffer.builder(), x, y - 0.001f, z, backgroundHalf, 0f, 0f, 1f, 1f, 0x90000000, cos, sin);
 			}
 			drawAtlasBuffer(device, "smartlightoverlay:light_level/background", atlasBuffer, backgroundTexture, modelViewMatrix);
 		}
 
 		Identifier glyphTextureId = dot ? DOT_TEXTURE : NUMBERS_TEXTURE;
 		AbstractTexture glyphTexture = client.getTextureManager().getTexture(glyphTextureId);
-		AtlasBuffer atlasBuffer = newAtlasBuilder(visible.size());
-		for (AtlasCandidate candidate : visible) {
+		AtlasBuffer atlasBuffer = newAtlasBuilder(markers.size());
+		for (Marker marker : markers) {
+			float x = (float) (marker.pos().getX() + 0.5 - cameraPos.x);
+			float y = (float) (marker.pos().getY() + 0.02 - cameraPos.y);
+			float z = (float) (marker.pos().getZ() + 0.5 - cameraPos.z);
 			float u0 = 0f;
 			float v0 = 0f;
 			float u1 = 1f;
 			float v1 = 1f;
 			if (!dot) {
-				int level16 = Math.min(candidate.blockLight(), 15);
+				int level16 = Math.min(marker.displayValue(), 15);
 				int col = level16 & 3;
 				int row = level16 >> 2;
 				u0 = col * ATLAS_CELL;
@@ -732,8 +819,7 @@ public class LightOverlayHud {
 				u1 = u0 + ATLAS_CELL;
 				v1 = v0 + ATLAS_CELL;
 			}
-			addFlatQuad(atlasBuffer.builder(), candidate.x(), candidate.y(), candidate.z(), half, u0, v0, u1, v1,
-					candidate.color(), cos, sin);
+			addFlatQuad(atlasBuffer.builder(), x, y, z, half, u0, v0, u1, v1, marker.color(), cos, sin);
 		}
 		drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs", atlasBuffer, glyphTexture, modelViewMatrix);
 	}

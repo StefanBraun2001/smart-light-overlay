@@ -82,6 +82,26 @@ option names are tier names, not literal colors: in the Nether,
 ORANGE_AND_RED shows the red and blue tiers and hides orange, and RED_ONLY
 shows only blue.
 
+## Custom thresholds
+
+Off by default - the tiers above are real vanilla spawn rules, not a plain
+"light level X or below" cutoff (the Overworld/End ones also depend on sky
+light). Turn on **Use custom thresholds** on the **Thresholds** tab to
+replace that with your own block-light cutoffs instead: two per category
+(Overworld/End and Nether), each an "at or below" value for that tier
+("red at or below 8" means block light 0-8 is red).
+
+This is an intentional trade-off, not a more-accurate mode: it drops the
+sky-light distinction entirely (so the End no longer collapses to a two-tier
+red/green split - it gets the full three-tier Overworld/End split like
+everywhere else once custom thresholds are on) in exchange for a simple,
+fully self-defined meter. Turning the switch back off returns to real
+spawn-accurate coloring immediately, with your custom numbers kept but
+unused. The Nether's real tiers already are a pure block-light cutoff
+(7/11), so its custom defaults start out identical to the built-in ones;
+the Overworld/End defaults are just a reasonable starting point, since
+there is no cutoff that exactly reproduces the sky-light-aware original.
+
 ## Scanning and performance
 
 - **Render distance** (default 20 blocks) - a sphere around you, not a
@@ -153,6 +173,45 @@ bottom), each with its own X/Y offset, a scale multiplier, and an optional
 semi-opaque background plate for legibility. The line hides itself with F1
 and while the F3 overlay is up.
 
+## Crop growth overlay
+
+Off by default. Turn on **Show crop growth overlay** on the **Crops** tab and
+every farmland block in range gets marked green, orange, or red - and it also
+needs the spawn overlay's own master visibility on (per-dimension switch/
+keybind, or the held-light-source auto-toggle): this is a second layer drawn
+alongside the spawn overlay, not a fully separate always-on one.
+
+This checks vanilla's real rules, which turn out to be two different
+thresholds, not one:
+
+| Color | Meaning |
+|---|---|
+| **Green** | Light ≥9 - plantable and actively grows |
+| **Orange** | Light 8 - plantable/survives, but never grows at this level |
+| **Red** | Light ≤7 - too dark for a crop to even survive here |
+
+`CropBlock.hasSufficientLight` (≥8) gates whether a crop *survives* at all
+(`canSurvive` - below this it dies/can't be placed); a separate check inside
+`CropBlock.randomTick` itself (≥9) gates whether it actually *grows* on a
+given tick. An earlier build only checked the lower (survival) threshold,
+which colored a one-light-level-wide ring green that actually never grows -
+easy to miss without the two compared side by side.
+
+Both checks read the combined light level with sky-darkening forced off,
+**measured at the crop's own position** (one block above the farmland), not
+the farmland block itself and not any block further up. "Sky-darkening
+forced off" is also why crops planted under open sky keep growing at night:
+the check always evaluates as if it were full daylight, unlike mob spawning,
+which cares about the actual current darkness.
+
+The number shown is that same combined-light value, not the block-light-only
+number the spawn overlay shows - so a fully sky-lit block might read `15`
+here even at night, the same way F3's own light line does. Marks farmland
+whether or not it currently has a crop planted, since the check position is
+identical either way. Uses the same render distance, scan interval, and
+appearance settings (numbers/dots, text scale, bright mode, rendering
+pipeline) as the spawn overlay - there is no separate set for this one.
+
 ## Rendering pipeline (advanced)
 
 **Leave this on `STABLE` unless you have a specific reason not to.**
@@ -200,6 +259,17 @@ back to `STABLE`, or try `EXPERIMENTAL_TEXTURE_ATLAS`.
 
 **It is costing me FPS.** Lower **Render distance** first; it is a spherical
 volume, so the cost grows fast. Raising **Scan interval** helps second.
+
+**My custom thresholds aren't doing anything.** Check **Use custom
+thresholds** on the **Thresholds** tab is actually on - the four number
+fields do nothing while it's off.
+
+**The crop overlay isn't marking anything.** It only marks farmland blocks
+themselves, not dirt or grass - till the ground first. It also needs the
+spawn overlay's own master visibility on (per-dimension switch/keybind, or
+the held-light-source auto-toggle) - its own switch alone isn't enough. It
+also shares **Render distance** with the spawn overlay, so it won't reach
+further out than that.
 
 ## License
 
