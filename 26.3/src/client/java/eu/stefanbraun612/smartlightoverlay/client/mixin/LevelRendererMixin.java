@@ -1,13 +1,11 @@
 package eu.stefanbraun612.smartlightoverlay.client.mixin;
 
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import eu.stefanbraun612.smartlightoverlay.client.LightOverlayHud;
 import eu.stefanbraun612.smartlightoverlay.client.SmartLightOverlayClient;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -34,19 +32,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //     doesn't touch GPU data; Iris additionally skips the always-on-top depth clear while a pack is
 //     active), so the markers still occlude correctly behind terrain.
 //
-// The modelViewMatrix parameter has to be passed through explicitly rather than read back from
-// RenderSystem.getModelViewMatrixCopy(): the model-view stack is popped just before TAIL, so by the
-// time this runs RenderSystem no longer holds the camera transform.
+// 26.3: render()'s own Matrix4fc modelViewMatrix parameter (and DeltaTracker) were dropped from the
+// method signature entirely - the model-view stack is now seeded, right at the top of render(),
+// by multiplying in cameraState.viewRotationMatrix (bytecode-verified: RenderSystem.getModelViewStack()
+// .pushMatrix().mul(cameraState.viewRotationMatrix) is the very first thing render() does). That
+// field is a plain struct member, not tied to the stack's push/pop lifecycle, so it's still valid
+// and equal to the transform this draw needs (our quads are already fully camera-relative, so all
+// this transform needs to carry is the view rotation, not translation or projection) - reading it
+// here sidesteps the old "stack is popped before TAIL" problem entirely rather than working around it.
 @Mixin(LevelRenderer.class)
 public abstract class LevelRendererMixin {
 	@Inject(method = "render", at = @At("TAIL"))
 	private void smartlightoverlay$renderLightOverlay(GraphicsResourceAllocator resourceAllocator,
-			DeltaTracker deltaTracker, boolean renderOutline, CameraRenderState cameraState,
-			Matrix4fc modelViewMatrix, GpuBufferSlice terrainFog, Vector4f fogColor, boolean shouldRenderSky,
-			CallbackInfo ci) {
+			boolean renderBlockOutline, CameraRenderState cameraState, GpuBufferSlice terrainFog,
+			Vector4f fogColor, boolean shouldRenderSky, boolean unusedFlag, CallbackInfo ci) {
 		LightOverlayHud hud = SmartLightOverlayClient.hud();
 		if (hud != null) {
-			hud.renderTextureAtlasPass(cameraState, modelViewMatrix);
+			hud.renderTextureAtlasPass(cameraState, cameraState.viewRotationMatrix);
 		}
 	}
 }

@@ -1,13 +1,15 @@
 # Smart Light Overlay - Detailed Guide
 
-Client-side Fabric mod for MC 26.2. Scans nearby blocks for hostile-mob
+Client-side Fabric mod for MC 26.3. Scans nearby blocks for hostile-mob
 spawn candidates and draws a colored light-level number (or dot) flat on top
 of each one, in the style of Light Level Overlay Reloaded / Lighty / MiniHud,
-with dimension-aware coloring.
+with dimension-aware coloring. Older releases built for MC 26.2 are still
+available on the [Releases](../../../releases) page for anyone not yet on
+26.3.
 
 ## Installation
 
-1. Install Fabric Loader for MC 26.2.
+1. Install Fabric Loader for MC 26.3.
 2. Install **Fabric API**.
 3. Install **Cloth Config API** (required - the config screen depends on it).
 4. Optionally install **Mod Menu** for an in-game config entry point;

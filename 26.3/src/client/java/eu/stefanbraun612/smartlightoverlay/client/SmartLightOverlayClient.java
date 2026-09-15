@@ -15,7 +15,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
-import org.lwjgl.glfw.GLFW;
 
 public class SmartLightOverlayClient implements ClientModInitializer {
 	public static final String MOD_ID = "smartlightoverlay";
@@ -32,8 +31,8 @@ public class SmartLightOverlayClient implements ClientModInitializer {
 
 		toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.smartlightoverlay.toggle",
-				InputConstants.Type.KEYSYM,
-				GLFW.GLFW_KEY_O,
+				InputConstants.Type.KEYBOARD,
+				InputConstants.KEY_O,
 				category
 		));
 

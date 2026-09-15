@@ -1,18 +1,7 @@
 package eu.stefanbraun612.smartlightoverlay.client;
 
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.DepthStencilState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.GpuDevice;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -20,6 +9,17 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import eu.stefanbraun612.smartlightoverlay.client.config.SmartLightOverlayConfig;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
@@ -29,6 +29,7 @@ import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -147,19 +148,38 @@ public class LightOverlayHud {
 	// there) - everything else, including the vertex format (POSITION_TEX_COLOR, no lightmap
 	// attribute - IS_SEE_THROUGH doesn't sample one) and bind groups (GLOBALS/MATRICES_PROJECTION/
 	// SAMPLER0 only, no FOG/SAMPLER2), matches vanilla's TEXT_SEE_THROUGH exactly.
-	private static final RenderPipeline TEXT_PIPELINE_NO_FOG = RenderPipeline.builder()
+	// 26.3: RenderPass.setPipeline (and, it turns out, RenderType/RenderSetup-based dispatch too)
+	// now resolves a RenderPipeline to a CompiledRenderPipeline via RenderSystem.getCompiledPipeline,
+	// which only checks a pre-populated PipelineCache - it does not compile on demand. Vanilla
+	// populates that cache for its own ~100 pipelines by running every one of them through
+	// RenderPipelines.register() (confirmed by decompiling RenderPipelines.class: every field is
+	// wrapped in that call). A custom pipeline built via RenderPipeline.builder() alone, without
+	// going through register(), is simply never compiled - crashed with "Failed to find or load
+	// pipeline smartlightoverlay:pipeline/tex_atlas" in-game the first time TEX_ATLAS_PIPELINE was
+	// used, once this mod was ported to 26.3. Unrelated to the Iris-whitelist concern in the comment
+	// below TEX_ATLAS_PIPELINE - that's about a *different* hardcoded table Iris itself keeps, not
+	// this pipeline-cache/compilation bookkeeping.
+	private static final RenderPipeline TEXT_PIPELINE_NO_FOG = RenderPipelines.register(RenderPipeline.builder()
 			.withLocation(Identifier.fromNamespaceAndPath("smartlightoverlay", "pipeline/text_no_fog"))
 			.withVertexShader("core/text")
 			.withFragmentShader("core/text")
 			.withShaderDefine("IS_SEE_THROUGH")
 			.withBindGroupLayout(BindGroupLayouts.GLOBALS)
-			.withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
+			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+			// 26.3: DYNAMIC_TRANSFORMS is now its own bind group layout, no longer folded into
+			// PROJECTION - omitting it is what caused "Unable to find shader defined uniform
+			// (DynamicTransforms)" at pipeline-compile time (this pipeline is on the "required
+			// shader programs" list, so that failure alone was enough to hang the game on a black
+			// loading screen). Order matches vanilla's own core/text-based pipelines exactly
+			// (decompile-verified against RenderPipelines.class): GLOBALS, PROJECTION,
+			// DYNAMIC_TRANSFORMS, then SAMPLER0 after the shaders.
+			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
 			.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
 			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
 			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
-			.build();
+			.build());
 
 	// Keyed by the vanilla SEE_THROUGH RenderType for a given font page (identity-based - RenderType
 	// doesn't override equals/hashCode, decompile-verified), built once per page then reused - not
@@ -212,18 +232,21 @@ public class LightOverlayHud {
 	private static final float ATLAS_CELL = 0.25f;
 	private static final float ATLAS_BACKGROUND_SCALE = 1.3f;
 
-	private static final RenderPipeline TEX_ATLAS_PIPELINE = RenderPipeline.builder()
+	// See the RenderPipelines.register() and DYNAMIC_TRANSFORMS comments above TEXT_PIPELINE_NO_FOG -
+	// both 26.3 requirements apply here too.
+	private static final RenderPipeline TEX_ATLAS_PIPELINE = RenderPipelines.register(RenderPipeline.builder()
 			.withLocation(Identifier.fromNamespaceAndPath("smartlightoverlay", "pipeline/tex_atlas"))
 			.withVertexShader("core/position_tex_color")
 			.withFragmentShader("core/position_tex_color")
 			.withBindGroupLayout(BindGroupLayouts.GLOBALS)
-			.withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
+			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
 			.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
 			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
 			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
-			.build();
+			.build());
 
 	// Iris (or Oculus, its predecessor) hooks GPU pipeline compilation via a hardcoded whitelist of
 	// specific *vanilla* pipeline instances/locations, not a general "is this pipeline registered"
@@ -609,9 +632,9 @@ public class LightOverlayHud {
 			// Spin about world Y first, then lay the text down onto the ground plane - doing it in
 			// this order keeps the spin a plain compass rotation about the block's own center.
 			if (orientation != 0f) {
-				poseStack.mulPose(Axis.YP.rotationDegrees(orientation));
+				poseStack.mulPose(Axis.YP.rotationDegrees(orientation).get(new Matrix4f()));
 			}
-			poseStack.mulPose(Axis.XP.rotationDegrees(ROTATION_DEGREES));
+			poseStack.mulPose(Axis.XP.rotationDegrees(ROTATION_DEGREES).get(new Matrix4f()));
 
 			if (dot) {
 				float dotScale = scale * DOT_SCALE_BOOST;
@@ -1004,17 +1027,20 @@ public class LightOverlayHud {
 
 				RenderTarget target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 				GpuTextureView colorView = target.getColorTextureView();
-				GpuTextureView depthView = target.useDepth ? target.getDepthTextureView() : null;
+				GpuTextureView depthView = target.hasDepth() ? target.getDepthTextureView() : null;
 
 				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(modelViewMatrix));
 				try (RenderPass pass = encoder.createRenderPass(() -> label, colorView, Optional.empty(), depthView,
 						OptionalDouble.empty())) {
-					pass.setPipeline(TEX_ATLAS_PIPELINE);
+					// setPipeline now wants a CompiledRenderPipeline, not the RenderPipeline descriptor
+					// directly - RenderSystem.getCompiledPipeline resolves (and caches) that for us.
+					pass.setPipeline(RenderSystem.getCompiledPipeline(TEX_ATLAS_PIPELINE));
 					RenderSystem.bindDefaultUniforms(pass);
 					pass.setUniform("DynamicTransforms", transform);
 					pass.setVertexBuffer(0, vertexBuffer.slice());
 					pass.setIndexBuffer(indices, indexBuffer.type());
-					pass.bindTexture("Sampler0", texture.getTextureView(), texture.getSampler());
+					// bindTexture was folded into the setUniform overload set.
+					pass.setUniform("Sampler0", texture.getTextureView(), texture.getSampler());
 					pass.drawIndexed(indexCount, 1, 0, 0, 0);
 				}
 			} finally {
