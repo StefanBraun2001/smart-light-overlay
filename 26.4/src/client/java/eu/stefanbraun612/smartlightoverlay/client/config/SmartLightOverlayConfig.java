@@ -1,10 +1,6 @@
 package eu.stefanbraun612.smartlightoverlay.client.config;
 
-import me.shedaniel.autoconfig.ConfigData;
-import me.shedaniel.autoconfig.annotation.Config;
-
-@Config(name = "smartlightoverlay")
-public class SmartLightOverlayConfig implements ConfigData {
+public class SmartLightOverlayConfig {
 
 	// --- Overlay ---
 

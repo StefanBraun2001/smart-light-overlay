@@ -6,7 +6,6 @@ import eu.stefanbraun612.smartlightoverlay.client.LightOverlayHud;
 import eu.stefanbraun612.smartlightoverlay.client.SmartLightOverlayClient;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -32,6 +31,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //     doesn't touch GPU data; Iris additionally skips the always-on-top depth clear while a pack is
 //     active), so the markers still occlude correctly behind terrain.
 //
+// 26.4: render() now ends in a "boolean consistentDepthRequired" instead of the earlier fog colour / sky flags.
 // 26.3: render()'s own Matrix4fc modelViewMatrix parameter (and DeltaTracker) were dropped from the
 // method signature entirely - the model-view stack is now seeded, right at the top of render(),
 // by multiplying in cameraState.viewRotationMatrix (bytecode-verified: RenderSystem.getModelViewStack()
@@ -45,7 +45,7 @@ public abstract class LevelRendererMixin {
 	@Inject(method = "render", at = @At("TAIL"))
 	private void smartlightoverlay$renderLightOverlay(GraphicsResourceAllocator resourceAllocator,
 			boolean renderBlockOutline, CameraRenderState cameraState, GpuBufferSlice terrainFog,
-			Vector4f fogColor, boolean shouldRenderSky, boolean unusedFlag, CallbackInfo ci) {
+			boolean consistentDepthRequired, CallbackInfo ci) {
 		LightOverlayHud hud = SmartLightOverlayClient.hud();
 		if (hud != null) {
 			hud.renderTextureAtlasPass(cameraState, cameraState.viewRotationMatrix);

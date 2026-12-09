@@ -2,8 +2,7 @@ package eu.stefanbraun612.smartlightoverlay.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import eu.stefanbraun612.smartlightoverlay.client.config.SmartLightOverlayConfig;
-import me.shedaniel.autoconfig.AutoConfig;
-import me.shedaniel.autoconfig.serializer.GsonConfigSerializer;
+import eu.stefanbraun612.smartlightoverlay.client.config.ConfigStore;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -24,7 +23,7 @@ public class SmartLightOverlayClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
-		AutoConfig.register(SmartLightOverlayConfig.class, GsonConfigSerializer::new);
+		ConfigStore.load();
 
 		KeyMapping.Category category = KeyMapping.Category.register(
 				Identifier.fromNamespaceAndPath(MOD_ID, "main"));
@@ -47,7 +46,7 @@ public class SmartLightOverlayClient implements ClientModInitializer {
 					config.overlayEnabledOverworldEnd = !config.overlayEnabledOverworldEnd;
 					nowEnabled = config.overlayEnabledOverworldEnd;
 				}
-				AutoConfig.getConfigHolder(SmartLightOverlayConfig.class).save();
+				ConfigStore.save();
 				// Manual toggle only - the held-light-source auto-toggle stays silent, since it
 				// flips on its own every time you switch items rather than on a deliberate keypress.
 				if (!config.autoToggleViaHeldLightSource) {
@@ -75,7 +74,7 @@ public class SmartLightOverlayClient implements ClientModInitializer {
 	}
 
 	public static SmartLightOverlayConfig config() {
-		return AutoConfig.getConfigHolder(SmartLightOverlayConfig.class).getConfig();
+		return ConfigStore.get();
 	}
 
 	static boolean isInNether(Minecraft client) {

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Light Overlay - Config Editor</title>
+<style>
+	:root { color-scheme: dark; --bg:#1e1f22; --panel:#2b2d31; --line:#3f4147; --text:#e3e5e8; --dim:#9aa0a8; --accent:#5fb35f; }
+	* { box-sizing: border-box; }
+	body { margin:0; font:15px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+	header { padding:14px 20px; background:var(--panel); border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+	header h1 { font-size:18px; margin:0 12px 0 0; }
+	button { font:inherit; color:var(--text); background:#3a3d44; border:1px solid var(--line); border-radius:6px; padding:6px 14px; cursor:pointer; }
+	button:hover:not(:disabled) { background:#474b54; }
+	button:disabled { opacity:.45; cursor:default; }
+	button.primary { background:#3c7a3c; border-color:#4c964c; }
+	button.primary:hover:not(:disabled) { background:#489048; }
+	#status { color:var(--dim); font-size:13px; margin-left:auto; }
+	#status.err { color:#ff8a80; }
+	#status.ok { color:var(--accent); }
+	#drop { margin:40px auto; max-width:560px; padding:40px 20px; border:2px dashed var(--line); border-radius:10px; text-align:center; color:var(--dim); }
+	#drop.over { border-color:var(--accent); color:var(--text); }
+	#editor { display:none; max-width:760px; margin:0 auto; padding:0 20px 60px; }
+	nav { display:flex; gap:4px; margin:18px 0 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+	nav button { border-radius:6px 6px 0 0; border-bottom:none; background:transparent; }
+	nav button.active { background:var(--panel); border-color:var(--line); color:#fff; }
+	.row { display:grid; grid-template-columns: 1fr 260px 30px; gap:12px; align-items:center; padding:10px 4px; border-bottom:1px solid #2f3136; }
+	.row.hidden { display:none; }
+	.row .label { font-weight:600; }
+	.row .tip { color:var(--dim); font-size:12.5px; font-weight:400; }
+	input[type=number], select, textarea { width:100%; font:inherit; color:var(--text); background:#15161a; border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+	textarea { min-height:90px; resize:vertical; font-family:ui-monospace, Consolas, monospace; font-size:13px; }
+	input[type=checkbox] { width:20px; height:20px; accent-color:var(--accent); }
+	.reset { padding:2px 7px; font-size:13px; visibility:hidden; }
+	.row.changed .reset { visibility:visible; }
+	.note { color:var(--dim); font-size:12.5px; margin-top:20px; }
+</style>
+</head>
+<body>
+<header>
+	<h1>Smart Light Overlay - Config Editor</h1>
+	<button id="open" class="primary">Open config...</button>
+	<button id="save" disabled>Save</button>
+	<button id="saveas" disabled>Download copy</button>
+	<span id="status">No file loaded.</span>
+</header>
+
+<div id="drop">
+	Open <b>config/smartlightoverlay.json</b> from your Minecraft folder<br>
+	(button above, or drop the file here).<br><br>
+	Close the game first or reload the world afterwards - the mod reads the file at startup.
+</div>
+
+<div id="editor">
+	<nav id="tabs"></nav>
+	<div id="fields"></div>
+	<p class="note">Unknown keys in the file are kept as they are. Values outside the allowed range are corrected the same way the mod does it when loading.</p>
+</div>
+
+<script>
+"use strict";
+
+const TABS = ["Overlay", "Thresholds", "Appearance", "Light line", "Crops"];
+const DISPLAY = ["ALL", "ORANGE_AND_RED", "RED_ONLY"];
+const LIGHT = ["BLOCK", "SKY", "BOTH"];
+
+// type: bool | enum | int | float | list
+const FIELDS = [
+	{ k: "preferredModeOverworldEnd", tab: "Overlay", type: "enum", values: DISPLAY, def: "ORANGE_AND_RED",
+	  label: "Display mode (Overworld/End)", tip: "Which severity tiers get drawn in the Overworld and the End." },
+	{ k: "preferredModeNether", tab: "Overlay", type: "enum", values: DISPLAY, def: "ALL",
+	  label: "Display mode (Nether)", tip: "Which severity tiers get drawn in the Nether. ALL is usually what you want there." },
+	{ k: "autoToggleViaHeldLightSource", tab: "Overlay", type: "bool", def: false,
+	  label: "Auto-toggle via held light source", tip: "Show the overlay only while holding a light source, bypassing the switches below." },
+	{ k: "overlayEnabledOverworldEnd", tab: "Overlay", type: "bool", def: true, showIf: c => !c.autoToggleViaHeldLightSource,
+	  label: "Overlay enabled (Overworld/End)", tip: "Master switch for the Overworld and End, toggled by the keybind while in either." },
+	{ k: "overlayEnabledNether", tab: "Overlay", type: "bool", def: true, showIf: c => !c.autoToggleViaHeldLightSource,
+	  label: "Overlay enabled (Nether)", tip: "Master switch for the Nether only, toggled by the same keybind while there." },
+	{ k: "renderDistance", tab: "Overlay", type: "int", min: 4, max: 48, def: 20,
+	  label: "Render distance (blocks)", tip: "How far out to scan and render, as a sphere. The main performance lever." },
+	{ k: "scanIntervalTicks", tab: "Overlay", type: "int", min: 1, max: 40, def: 10,
+	  label: "Scan interval (ticks)", tip: "How often the candidate list is rebuilt. Also rescans whenever you change block." },
+
+	{ k: "useCustomThresholds", tab: "Thresholds", type: "bool", def: false,
+	  label: "Use custom thresholds", tip: "Replace vanilla-accurate coloring with your own block-light cutoffs below." },
+	{ k: "oweCustomRedAtOrBelow", tab: "Thresholds", type: "int", min: 0, max: 15, def: 0, showIf: c => c.useCustomThresholds,
+	  label: "Overworld/End: red at or below", tip: "Block light at or below this value is red." },
+	{ k: "oweCustomOrangeAtOrBelow", tab: "Thresholds", type: "int", min: 0, max: 15, def: 7, showIf: c => c.useCustomThresholds,
+	  label: "Overworld/End: orange at or below", tip: "Block light at or below this value (and above red) is orange." },
+	{ k: "netherCustomBlueAtOrBelow", tab: "Thresholds", type: "int", min: 0, max: 15, def: 7, showIf: c => c.useCustomThresholds,
+	  label: "Nether: blue at or below", tip: "Block light at or below this value is blue." },
+	{ k: "netherCustomRedAtOrBelow", tab: "Thresholds", type: "int", min: 0, max: 15, def: 11, showIf: c => c.useCustomThresholds,
+	  label: "Nether: red at or below", tip: "Block light at or below this value (and above blue) is red." },
+
+	{ k: "showDotsInsteadOfNumbers", tab: "Appearance", type: "bool", def: false,
+	  label: "Show dots instead of numbers", tip: "Draw a plain colored square instead of the light-level digit." },
+	{ k: "textScale", tab: "Appearance", type: "float", def: 1,
+	  label: "Text scale", tip: "Size multiplier for the numbers/dots drawn on the ground." },
+	{ k: "brightText", tab: "Appearance", type: "bool", def: false,
+	  label: "Bright text", tip: "Lightens the colors and adds an outline, shadow and background box for contrast." },
+	{ k: "numberOrientation", tab: "Appearance", type: "enum",
+	  values: ["FACING_NORTH", "FACING_EAST", "FACING_SOUTH", "FACING_WEST", "FOLLOW_PLAYER_SNAPPED", "FOLLOW_PLAYER_SMOOTH"], def: "FACING_NORTH",
+	  showIf: c => !c.showDotsInsteadOfNumbers,
+	  label: "Number orientation", tip: "Which way the numbers read: a fixed compass direction, or following your view." },
+	{ k: "renderPipelineMode", tab: "Appearance", type: "enum", values: ["STABLE", "EXPERIMENTAL_FOG_FREE", "EXPERIMENTAL_TEXTURE_ATLAS"], def: "STABLE",
+	  label: "Rendering pipeline (advanced)", tip: "Leave on STABLE unless you know why you want otherwise. See the guide." },
+	{ k: "overlayDisplayMode", tab: "Appearance", type: "enum", values: LIGHT, def: "BLOCK", showIf: c => !c.showDotsInsteadOfNumbers,
+	  label: "What to show", tip: "Block light, sky light, or both as two shrunk lines, S above B." },
+	{ k: "overlayBothModeLabels", tab: "Appearance", type: "bool", def: true, showIf: c => !c.showDotsInsteadOfNumbers && c.overlayDisplayMode === "BOTH",
+	  label: "Label the two lines (S/B)", tip: "Prefix BOTH mode's two lines/quads with S and B so they're told apart." },
+
+	{ k: "showLightHudLine", tab: "Light line", type: "bool", def: false,
+	  label: "Light line - show on screen", tip: "Master switch for the on-screen 'Light: x' line. The options below need it on." },
+	{ k: "lightHudMode", tab: "Light line", type: "enum", values: LIGHT, def: "BLOCK", showIf: c => c.showLightHudLine,
+	  label: "Light line - what to show", tip: "Block light, sky light, or both as 'S8|B13'." },
+	{ k: "lightHudAnchor", tab: "Light line", type: "enum",
+	  values: ["TOP_LEFT", "TOP_CENTER", "TOP_RIGHT", "BOTTOM_LEFT", "BOTTOM_CENTER", "BOTTOM_RIGHT"], def: "TOP_LEFT", showIf: c => c.showLightHudLine,
+	  label: "Light line - screen corner", tip: "Which part of the screen the light line is anchored to." },
+	{ k: "lightHudOffsetX", tab: "Light line", type: "int", min: 0, max: 400, def: 4, showIf: c => c.showLightHudLine,
+	  label: "Light line - horizontal offset", tip: "Horizontal distance from the anchored edge, in GUI pixels." },
+	{ k: "lightHudOffsetY", tab: "Light line", type: "int", min: 0, max: 400, def: 4, showIf: c => c.showLightHudLine,
+	  label: "Light line - vertical offset", tip: "Vertical distance from the anchored edge, in GUI pixels." },
+	{ k: "lightHudScale", tab: "Light line", type: "float", def: 1, showIf: c => c.showLightHudLine,
+	  label: "Light line - scale", tip: "Size multiplier for the light line. 1.0 is normal text size." },
+	{ k: "lightHudBackground", tab: "Light line", type: "bool", def: true, showIf: c => c.showLightHudLine,
+	  label: "Light line - background box", tip: "Draw a dark plate behind the light line so it stays readable." },
+
+	{ k: "showCropGrowthOverlay", tab: "Crops", type: "bool", def: false,
+	  label: "Show crop growth overlay", tip: "Mark farmland with crop growth light. Needs the Overlay tab's own switch on too." },
+];
+const $ = id => document.getElementById(id);
+let cfg = null;          // the parsed JSON object (unknown keys preserved)
+let fileHandle = null;   // set when the browser allows writing back
+let fileName = "smartlightoverlay.json";
+let activeTab = TABS[0];
+
+function status(msg, cls) {
+	const s = $("status");
+	s.textContent = msg;
+	s.className = cls || "";
+}
+
+function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+function clean(f, v) {
+	switch (f.type) {
+		case "bool": return typeof v === "boolean" ? v : f.def;
+		case "enum": return f.values.includes(v) ? v : f.def;
+		case "int":
+		case "float": {
+			let n = typeof v === "number" && isFinite(v) ? v : f.def;
+			if (f.type === "int") n = Math.round(n);
+			if (f.min !== undefined) n = Math.max(f.min, n);
+			if (f.max !== undefined) n = Math.min(f.max, n);
+			return n;
+		}
+		case "list": return Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
+	}
+}
+
+function load(text, name) {
+	let parsed;
+	try { parsed = JSON.parse(text); } catch (e) { status("Not valid JSON: " + e.message, "err"); return; }
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) { status("Not a config object.", "err"); return; }
+	cfg = parsed;
+	for (const f of FIELDS) cfg[f.k] = clean(f, cfg[f.k]);
+	fileName = name || fileName;
+	$("drop").style.display = "none";
+	$("editor").style.display = "block";
+	$("save").disabled = !fileHandle;
+	$("saveas").disabled = false;
+	status("Loaded " + fileName + (fileHandle ? "" : " (this browser cannot save in place - use Download copy)"), "ok");
+	render();
+}
+
+function render() {
+	const tabs = $("tabs");
+	tabs.replaceChildren();
+	for (const t of TABS) {
+		const b = document.createElement("button");
+		b.textContent = t;
+		if (t === activeTab) b.className = "active";
+		b.onclick = () => { activeTab = t; render(); };
+		tabs.append(b);
+	}
+	const box = $("fields");
+	box.replaceChildren();
+	for (const f of FIELDS.filter(x => x.tab === activeTab)) box.append(row(f));
+}
+
+function row(f) {
+	const r = document.createElement("div");
+	r.className = "row";
+	r.dataset.k = f.k;
+
+	const lab = document.createElement("div");
+	lab.className = "label";
+	lab.textContent = f.label;
+	const tip = document.createElement("div");
+	tip.className = "tip";
+	tip.textContent = f.tip;
+	lab.append(tip);
+
+	const ctl = control(f, r);
+
+	const rs = document.createElement("button");
+	rs.className = "reset";
+	rs.textContent = "↺";
+	rs.title = "Reset to default";
+	rs.onclick = () => { cfg[f.k] = JSON.parse(JSON.stringify(f.def)); render(); };
+
+	r.append(lab, ctl, rs);
+	refreshRow(f, r);
+	return r;
+}
+
+function control(f, r) {
+	let el;
+	const set = v => { cfg[f.k] = v; refreshAll(); };
+	switch (f.type) {
+		case "bool":
+			el = document.createElement("input");
+			el.type = "checkbox";
+			el.checked = cfg[f.k];
+			el.onchange = () => set(el.checked);
+			break;
+		case "enum":
+			el = document.createElement("select");
+			for (const v of f.values) { const o = document.createElement("option"); o.value = o.textContent = v; el.append(o); }
+			el.value = cfg[f.k];
+			el.onchange = () => set(el.value);
+			break;
+		case "int":
+		case "float":
+			el = document.createElement("input");
+			el.type = "number";
+			el.step = f.type === "int" ? "1" : "any";
+			if (f.min !== undefined) el.min = f.min;
+			if (f.max !== undefined) el.max = f.max;
+			el.value = cfg[f.k];
+			el.onchange = () => { const v = clean(f, parseFloat(el.value)); el.value = v; set(v); };
+			break;
+		case "list":
+			el = document.createElement("textarea");
+			el.value = cfg[f.k].join("\n");
+			el.onchange = () => set(el.value.split("\n").map(s => s.trim()).filter(Boolean));
+			break;
+	}
+	return el;
+}
+
+function refreshRow(f, r) {
+	r.classList.toggle("hidden", !!f.showIf && !f.showIf(cfg));
+	r.classList.toggle("changed", !same(cfg[f.k], f.def));
+}
+
+function refreshAll() {
+	for (const r of document.querySelectorAll(".row")) refreshRow(FIELDS.find(x => x.k === r.dataset.k), r);
+}
+
+function output() { return JSON.stringify(cfg, null, 2) + "\n"; }
+
+async function openPicker() {
+	if (window.showOpenFilePicker) {
+		try {
+			const [h] = await showOpenFilePicker({ types: [{ description: "JSON", accept: { "application/json": [".json"] } }] });
+			fileHandle = h;
+			load(await (await h.getFile()).text(), h.name);
+		} catch (e) { if (e.name !== "AbortError") status("Could not open: " + e.message, "err"); }
+	} else {
+		const i = document.createElement("input");
+		i.type = "file";
+		i.accept = ".json,application/json";
+		i.onchange = async () => { if (i.files[0]) { fileHandle = null; load(await i.files[0].text(), i.files[0].name); } };
+		i.click();
+	}
+}
+
+async function save() {
+	if (!fileHandle) return;
+	try {
+		const w = await fileHandle.createWritable();
+		await w.write(output());
+		await w.close();
+		status("Saved " + fileName + " at " + new Date().toLocaleTimeString(), "ok");
+	} catch (e) { status("Could not save: " + e.message, "err"); }
+}
+
+function download() {
+	const a = document.createElement("a");
+	a.href = URL.createObjectURL(new Blob([output()], { type: "application/json" }));
+	a.download = fileName;
+	a.click();
+	URL.revokeObjectURL(a.href);
+	status("Downloaded " + fileName + " - copy it over config/smartlightoverlay.json", "ok");
+}
+
+$("open").onclick = openPicker;
+$("save").onclick = save;
+$("saveas").onclick = download;
+
+const drop = $("drop");
+for (const ev of ["dragenter", "dragover"]) document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); });
+for (const ev of ["dragleave", "drop"]) document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); });
+document.addEventListener("drop", async e => {
+	const item = e.dataTransfer.items && e.dataTransfer.items[0];
+	fileHandle = null;
+	if (item && item.getAsFileSystemHandle) {
+		try { const h = await item.getAsFileSystemHandle(); if (h && h.kind === "file") { fileHandle = h; load(await (await h.getFile()).text(), h.name); return; } } catch (_) { fileHandle = null; }
+	}
+	const f = e.dataTransfer.files[0];
+	if (f) load(await f.text(), f.name);
+});
+</script>
+</body>
+</html>

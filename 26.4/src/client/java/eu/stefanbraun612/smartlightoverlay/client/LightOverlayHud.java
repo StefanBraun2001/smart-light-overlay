@@ -1,5 +1,6 @@
 package eu.stefanbraun612.smartlightoverlay.client;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -18,23 +19,22 @@ import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import eu.stefanbraun612.smartlightoverlay.client.config.SmartLightOverlayConfig;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
@@ -71,7 +71,7 @@ import java.util.OptionalDouble;
  * structural eligibility scan is periodic (config-driven), not per-frame - see
  * {@link #tick(Minecraft)}. The (cheap) light level/severity used for coloring is instead
  * re-fetched fresh every render frame, not cached alongside eligibility - see the comment in
- * {@link #render(LevelRenderContext)} for why. Rendering submits depth-tested, flat world-space
+ * {@link #render(LevelSubmitContext)} for why. Rendering submits depth-tested, flat world-space
  * text laid on the block's top face (not camera-billboarded), the same primitive/approach
  * vanilla uses for sign text, so numbers are occluded by terrain, shrink with distance, and are
  * skewed by perspective like a real object on the ground.
@@ -148,18 +148,14 @@ public class LightOverlayHud {
 	// there) - everything else, including the vertex format (POSITION_TEX_COLOR, no lightmap
 	// attribute - IS_SEE_THROUGH doesn't sample one) and bind groups (GLOBALS/MATRICES_PROJECTION/
 	// SAMPLER0 only, no FOG/SAMPLER2), matches vanilla's TEXT_SEE_THROUGH exactly.
-	// 26.3: RenderPass.setPipeline (and, it turns out, RenderType/RenderSetup-based dispatch too)
-	// now resolves a RenderPipeline to a CompiledRenderPipeline via RenderSystem.getCompiledPipeline,
-	// which only checks a pre-populated PipelineCache - it does not compile on demand. Vanilla
-	// populates that cache for its own ~100 pipelines by running every one of them through
-	// RenderPipelines.register() (confirmed by decompiling RenderPipelines.class: every field is
-	// wrapped in that call). A custom pipeline built via RenderPipeline.builder() alone, without
-	// going through register(), is simply never compiled - crashed with "Failed to find or load
-	// pipeline smartlightoverlay:pipeline/tex_atlas" in-game the first time TEX_ATLAS_PIPELINE was
-	// used, once this mod was ported to 26.3. Unrelated to the Iris-whitelist concern in the comment
-	// below TEX_ATLAS_PIPELINE - that's about a *different* hardcoded table Iris itself keeps, not
-	// this pipeline-cache/compilation bookkeeping.
-	private static final RenderPipeline TEXT_PIPELINE_NO_FOG = RenderPipelines.register(RenderPipeline.builder()
+	// 26.4: pipelines are compiled per subpass of a RenderPassLayout, and RenderSystem.getCompiledPipeline
+	// (pipeline, subpass) compiles on demand again, so a custom pipeline needs no registration (26.3's
+	// RenderPipelines.register() is gone; RenderPipelines.precompiled() only pre-warms vanilla's own list
+	// during startup and throws once that is over). The vanilla-dispatched fog-free text pipeline goes
+	// through RenderSetup.nonOitBuilder, the same non-OIT path vanilla's own see-through text uses.
+	// Unrelated to the Iris-whitelist concern in the comment below TEX_ATLAS_PIPELINE - that's about a
+	// *different* hardcoded table Iris itself keeps, not this pipeline-cache/compilation bookkeeping.
+	private static final RenderPipeline TEXT_PIPELINE_NO_FOG = RenderPipeline.builder()
 			.withLocation(Identifier.fromNamespaceAndPath("smartlightoverlay", "pipeline/text_no_fog"))
 			.withVertexShader("core/text")
 			.withFragmentShader("core/text")
@@ -179,7 +175,7 @@ public class LightOverlayHud {
 			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
-			.build());
+			.build();
 
 	// Keyed by the vanilla SEE_THROUGH RenderType for a given font page (identity-based - RenderType
 	// doesn't override equals/hashCode, decompile-verified), built once per page then reused - not
@@ -232,9 +228,9 @@ public class LightOverlayHud {
 	private static final float ATLAS_CELL = 0.25f;
 	private static final float ATLAS_BACKGROUND_SCALE = 1.3f;
 
-	// See the RenderPipelines.register() and DYNAMIC_TRANSFORMS comments above TEXT_PIPELINE_NO_FOG -
-	// both 26.3 requirements apply here too.
-	private static final RenderPipeline TEX_ATLAS_PIPELINE = RenderPipelines.register(RenderPipeline.builder()
+	// See the 26.4 compile-on-demand and 26.3 DYNAMIC_TRANSFORMS comments above TEXT_PIPELINE_NO_FOG -
+	// both apply here too.
+	private static final RenderPipeline TEX_ATLAS_PIPELINE = RenderPipeline.builder()
 			.withLocation(Identifier.fromNamespaceAndPath("smartlightoverlay", "pipeline/tex_atlas"))
 			.withVertexShader("core/position_tex_color")
 			.withFragmentShader("core/position_tex_color")
@@ -246,7 +242,7 @@ public class LightOverlayHud {
 			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
-			.build());
+			.build();
 
 	// Iris (or Oculus, its predecessor) hooks GPU pipeline compilation via a hardcoded whitelist of
 	// specific *vanilla* pipeline instances/locations, not a general "is this pipeline registered"
@@ -572,7 +568,7 @@ public class LightOverlayHud {
 	// later in the frame. EXPERIMENTAL_TEXTURE_ATLAS is handled by renderTextureAtlasHook instead
 	// (registered on a later event) - see that method's comment for why COLLECT_SUBMITS is the wrong
 	// hook for a manual/immediate GPU draw.
-	public void render(LevelRenderContext context) {
+	public void render(LevelSubmitContext context) {
 		if (cachedCandidates.isEmpty() && cachedCropCandidates.isEmpty()) {
 			return;
 		}
@@ -795,7 +791,7 @@ public class LightOverlayHud {
 	private RenderType noFogVariant(RenderType vanillaSeeThrough) {
 		return noFogTypeCache.computeIfAbsent(vanillaSeeThrough, type -> {
 			Identifier texture = type.state.textures.get("Sampler0").location();
-			RenderSetup setup = RenderSetup.builder(TEXT_PIPELINE_NO_FOG)
+			RenderSetup setup = RenderSetup.nonOitBuilder(TEXT_PIPELINE_NO_FOG)
 					.withTexture("Sampler0", texture)
 					.createRenderSetup();
 			return RenderType.create("smartlightoverlay_text_no_fog", setup);
@@ -887,7 +883,7 @@ public class LightOverlayHud {
 		// since they use different textures. One background box per item, so BOTH mode gets its own
 		// backdrop per line rather than one box spanning both.
 		if (bright) {
-			AbstractTexture backgroundTexture = client.getTextureManager().getTexture(SOLID_TEXTURE);
+			TextureHandle backgroundTexture = client.getTextureManager().getTexture(SOLID_TEXTURE);
 			AtlasBuffer atlasBuffer = newAtlasBuilder(items.size());
 			float backgroundHalf = itemHalf * ATLAS_BACKGROUND_SCALE;
 			for (AtlasItem item : items) {
@@ -903,8 +899,8 @@ public class LightOverlayHud {
 			// SKY_NUMBERS_TEXTURE). items alternates sky/block/sky/block... since the loop above
 			// always adds them in that order for bothMode, so index parity tells them apart without
 			// needing a field on AtlasItem for it.
-			AbstractTexture skyTexture = client.getTextureManager().getTexture(SKY_NUMBERS_TEXTURE);
-			AbstractTexture blockTexture = client.getTextureManager().getTexture(BLOCK_NUMBERS_TEXTURE);
+			TextureHandle skyTexture = client.getTextureManager().getTexture(SKY_NUMBERS_TEXTURE);
+			TextureHandle blockTexture = client.getTextureManager().getTexture(BLOCK_NUMBERS_TEXTURE);
 			AtlasBuffer skyBuffer = newAtlasBuilder(items.size() / 2);
 			AtlasBuffer blockBuffer = newAtlasBuilder(items.size() / 2);
 			for (int i = 0; i < items.size(); i++) {
@@ -923,7 +919,7 @@ public class LightOverlayHud {
 			drawAtlasBuffer(device, "smartlightoverlay:light_level/glyphs_block", blockBuffer, blockTexture, modelViewMatrix);
 		} else {
 			Identifier glyphTextureId = dot ? DOT_TEXTURE : NUMBERS_TEXTURE;
-			AbstractTexture glyphTexture = client.getTextureManager().getTexture(glyphTextureId);
+			TextureHandle glyphTexture = client.getTextureManager().getTexture(glyphTextureId);
 			AtlasBuffer atlasBuffer = newAtlasBuilder(items.size());
 			for (AtlasItem item : items) {
 				float u0 = 0f;
@@ -1003,7 +999,7 @@ public class LightOverlayHud {
 	// lower-risk to reason about without being able to test in-game, at the cost of a GPU buffer
 	// alloc+upload per draw call (two per frame, whenever this mode is active); revisit only if that
 	// ever turns out to be a measurable performance problem.
-	private static void drawAtlasBuffer(GpuDevice device, String label, AtlasBuffer atlasBuffer, AbstractTexture texture,
+	private static void drawAtlasBuffer(GpuDevice device, String label, AtlasBuffer atlasBuffer, TextureHandle texture,
 			Matrix4fc modelViewMatrix) {
 		// Declaration order matters: try-with-resources closes in reverse, so the MeshData/Result view
 		// is closed first and the ByteBufferBuilder's actual native allocation is freed after.
@@ -1026,21 +1022,26 @@ public class LightOverlayHud {
 				GpuBuffer indices = indexBuffer.getBuffer(indexCount);
 
 				RenderTarget target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+				if (!target.hasDepth()) {
+					return;
+				}
 				GpuTextureView colorView = target.getColorTextureView();
-				GpuTextureView depthView = target.hasDepth() ? target.getDepthTextureView() : null;
+				GpuTextureView depthView = target.getDepthTextureView();
 
 				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(modelViewMatrix));
-				try (RenderPass pass = encoder.createRenderPass(() -> label, colorView, Optional.empty(), depthView,
-						OptionalDouble.empty())) {
-					// setPipeline now wants a CompiledRenderPipeline, not the RenderPipeline descriptor
-					// directly - RenderSystem.getCompiledPipeline resolves (and caches) that for us.
-					pass.setPipeline(RenderSystem.getCompiledPipeline(TEX_ATLAS_PIPELINE));
+				// 26.4: a pass is opened against a RenderPassLayout, and a pipeline is compiled per subpass of
+				// one. The main target is color + depth, so the same layout serves both.
+				try (RenderPass pass = encoder.createRenderPass(() -> label, RenderPassLayouts.COLOR_DEPTH, colorView,
+						Optional.empty(), depthView, OptionalDouble.empty())) {
+					// setPipeline wants a CompiledRenderPipeline, not the RenderPipeline descriptor directly -
+					// RenderSystem.getCompiledPipeline resolves (and caches) that for us, compiling on demand.
+					pass.setPipeline(RenderSystem.getCompiledPipeline(TEX_ATLAS_PIPELINE, RenderPassLayouts.COLOR_DEPTH.subpass(0)));
 					RenderSystem.bindDefaultUniforms(pass);
 					pass.setUniform("DynamicTransforms", transform);
 					pass.setVertexBuffer(0, vertexBuffer.slice());
 					pass.setIndexBuffer(indices, indexBuffer.type());
 					// bindTexture was folded into the setUniform overload set.
-					pass.setUniform("Sampler0", texture.getTextureView(), texture.getSampler());
+					pass.setUniform("Sampler0", texture.textureView(), texture.sampler());
 					pass.drawIndexed(indexCount, 1, 0, 0, 0);
 				}
 			} finally {

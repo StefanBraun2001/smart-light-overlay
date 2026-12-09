@@ -1,7 +1,5 @@
 package eu.stefanbraun612.smartlightoverlay.client.config;
 
-import me.shedaniel.autoconfig.AutoConfig;
-import me.shedaniel.autoconfig.ConfigHolder;
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
 import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
@@ -14,7 +12,7 @@ import net.minecraft.network.chat.Component;
 /**
  * Hand-built (not annotation-generated) Cloth Config screen, so that fields can be
  * grouped into tabs and dependent fields can be hidden via Requirement - neither is
- * possible with AutoConfig's reflection-based screen generation.
+ * possible with reflection-generated screens. Only loaded when Cloth Config is installed.
  */
 public class SmartLightOverlayConfigScreen {
 
@@ -33,14 +31,13 @@ public class SmartLightOverlayConfigScreen {
 	}
 
 	public static Screen build(Screen parent) {
-		ConfigHolder<SmartLightOverlayConfig> holder = AutoConfig.getConfigHolder(SmartLightOverlayConfig.class);
-		SmartLightOverlayConfig config = holder.getConfig();
+		SmartLightOverlayConfig config = ConfigStore.get();
 		SmartLightOverlayConfig defaults = new SmartLightOverlayConfig();
 
 		ConfigBuilder builder = ConfigBuilder.create()
 				.setParentScreen(parent)
 				.setTitle(Component.translatable(PREFIX + "title"))
-				.setSavingRunnable(holder::save);
+				.setSavingRunnable(ConfigStore::save);
 		ConfigEntryBuilder entryBuilder = builder.entryBuilder();
 
 		// --- Overlay tab ---

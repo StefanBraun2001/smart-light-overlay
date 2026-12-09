@@ -5,26 +5,29 @@ and draws a colored, floating light-level number (or dot) flat on top of
 each one - a Light Level Overlay Reloaded / Lighty / MiniHud-style overlay,
 with dimension-aware coloring and a few extra options.
 
-Current build: **A0.2.8** (alpha), **MC 26.3 only**. Grab a built jar from the
-[Releases](../../releases) page, or build from source with `./gradlew build`
-inside `26.3/`. See [docs/GUIDE.md](docs/GUIDE.md) for a full walkthrough of
-every option. Older releases built for MC 26.2 are still available on the
-[Releases](../../releases) page for anyone not yet on 26.3.
+Current source: **A0.2.8** (alpha), **MC 26.4 only** - not yet in-game tested on
+26.4. The newest release on the [Releases](../../releases) page is the MC 26.3
+build; older MC 26.2 builds stay published there for anyone still on that
+version, but are no longer developed. Build from source with
+`./gradlew build` inside `26.4/`. See [docs/GUIDE.md](docs/GUIDE.md) for a full
+walkthrough of every option.
 
-> **A0.2.8 is the first 26.3 build and has not been thoroughly tested yet.**
-> The port fixed two real crashes (a missing pipeline registration and a
-> missing `DynamicTransforms` bind group - both required just to get the mod
-> to launch), but beyond confirming the game now starts and the overlay
-> draws, it has not been exercised across all options/dimensions/render
-> pipelines. Please report anything that looks wrong.
+> **The 26.3 build (A0.2.8) had not been thoroughly tested either.** The 26.4
+> source port reworks the custom render pipelines for the new render-pass
+> layouts, so all three rendering pipelines still need to be exercised in game.
+> Please report anything that looks wrong.
 
 **GitHub releases only** - this mod is not published on Modrinth and there
 are no plans to.
 
 ## Install
 
-Needs Fabric Loader + **Fabric API**. Also install **Cloth Config API**
-(required) and, optionally, **Mod Menu**.
+Needs Fabric Loader + **Fabric API**. Optionally install **Cloth Config API**
+(for the in-game settings screen) and **Mod Menu**. Without Cloth Config the
+mod runs normally; change settings with the standalone
+[config editor](tools/config-editor.html) (one HTML file, works in any browser
+on any OS - open it, load `config/smartlightoverlay.json`, edit, save) or edit
+the JSON by hand.
 
 ## Features
 
@@ -103,11 +106,11 @@ and when either is worth it.
 ## Building from source
 
 ```
-cd 26.3
+cd 26.4
 ./gradlew build
 ```
 
-Built jar lands in `26.3/build/libs/`. Needs JDK 25.
+Built jar lands in `26.4/build/libs/`. Needs JDK 25.
 
 ## AI disclosure
 

@@ -2,7 +2,6 @@ package eu.stefanbraun612.smartlightoverlay.client;
 
 import eu.stefanbraun612.smartlightoverlay.client.config.SmartLightOverlayConfig;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -40,7 +39,7 @@ public class LightLevelHudLine implements HudElement {
 	private static final int BACKGROUND_PADDING = 2;
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		Minecraft client = Minecraft.getInstance();
 		ClientLevel level = client.level;
 		if (level == null) {
