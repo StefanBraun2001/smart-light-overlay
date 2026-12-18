@@ -5,14 +5,14 @@ and draws a colored, floating light-level number (or dot) flat on top of
 each one - a Light Level Overlay Reloaded / Lighty / MiniHud-style overlay,
 with dimension-aware coloring and a few extra options.
 
-Current build: **A0.2.9** (alpha), **MC 26.4 only**. Grab a built jar from the
+Current build: **0.2.9**, **MC 26.4 only**. Grab a built jar from the
 [Releases](../../releases) page, or build from source with `./gradlew build`
 inside `26.4/`. See [docs/GUIDE.md](docs/GUIDE.md) for a full walkthrough of
 every option. Older MC 26.3 and 26.2 builds stay published there for anyone
 still on those versions, but are no longer developed.
 
 > **Cloth Config is now optional** (there is no Cloth Config build for 26.4 yet).
-> A0.2.9 also reworks the custom render pipelines for 26.4's render-pass
+> 0.2.9 also reworks the custom render pipelines for 26.4's render-pass
 > layouts; the three rendering pipelines have had limited testing so far.
 > Please report anything that looks wrong.
 **GitHub releases only** - this mod is not published on Modrinth and there
